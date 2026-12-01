@@ -5216,14 +5216,12 @@
    "31": {
     "status": "implemented",
     "name": "DELETE_CREATURE",
-    "requires": "C1",
-    "note": "needs core hook C1; the engine names its interim ScriptName path"
+    "requires": null
    },
    "32": {
     "status": "implemented",
     "name": "DELETE_GAMEOBJECT",
-    "requires": "C2",
-    "note": "needs core hook C2; the engine names its interim ScriptName path"
+    "requires": null
    },
    "33": {
     "status": "implemented",
@@ -5466,10 +5464,9 @@
     "requires": "C5"
    },
    "42": {
-    "status": "stub",
+    "status": "implemented",
     "name": "COMMAND",
-    "requires": "C4",
-    "note": "stub: needs core hook C4"
+    "requires": null
    },
    "43": {
     "status": "stub",
@@ -5529,14 +5526,12 @@
    "1": {
     "status": "implemented",
     "name": "ENTER_COMBAT",
-    "requires": "C1",
-    "note": "needs core hook C1; the engine names its interim ScriptName path"
+    "requires": null
    },
    "2": {
     "status": "implemented",
     "name": "LEAVE_COMBAT",
-    "requires": "C1",
-    "note": "needs core hook C1; the engine names its interim ScriptName path"
+    "requires": null
    },
    "3": {
     "status": "implemented",
@@ -5547,14 +5542,12 @@
    "4": {
     "status": "implemented",
     "name": "DIED",
-    "requires": "C1",
-    "note": "needs core hook C1; the engine names its interim ScriptName path"
+    "requires": null
    },
    "5": {
     "status": "implemented",
     "name": "SPAWN",
-    "requires": "C1",
-    "note": "needs core hook C1; the engine names its interim ScriptName path"
+    "requires": null
    },
    "6": {
     "status": "implemented",
@@ -5685,14 +5678,12 @@
    "36": {
     "status": "implemented",
     "name": "ADD",
-    "requires": "C1",
-    "note": "needs core hook C1; the engine names its interim ScriptName path"
+    "requires": null
    },
    "37": {
     "status": "implemented",
     "name": "REMOVE",
-    "requires": "C1",
-    "note": "needs core hook C1; the engine names its interim ScriptName path"
+    "requires": null
    }
   },
   "gameobject": {
@@ -5759,20 +5750,17 @@
    "12": {
     "status": "implemented",
     "name": "ADD",
-    "requires": "C2",
-    "note": "needs core hook C2; the engine names its interim ScriptName path"
+    "requires": null
    },
    "13": {
     "status": "implemented",
     "name": "REMOVE",
-    "requires": "C2",
-    "note": "needs core hook C2; the engine names its interim ScriptName path"
+    "requires": null
    },
    "14": {
     "status": "implemented",
     "name": "USE",
-    "requires": "C2",
-    "note": "needs core hook C2; the engine names its interim ScriptName path"
+    "requires": null
    }
   },
   "item": {
@@ -5785,8 +5773,7 @@
    "2": {
     "status": "implemented",
     "name": "USE",
-    "requires": "C3",
-    "note": "needs core hook C3; the engine names its interim ScriptName path"
+    "requires": null
    },
    "3": {
     "status": "implemented",
@@ -5835,8 +5822,7 @@
    "2": {
     "status": "implemented",
     "name": "SELECT",
-    "requires": "C3",
-    "note": "needs core hook C3; the engine names its interim ScriptName path"
+    "requires": null
    }
   },
   "creature gossip": {
@@ -5867,14 +5853,12 @@
    "1": {
     "status": "implemented",
     "name": "HELLO",
-    "requires": "C3",
-    "note": "needs core hook C3; the engine names its interim ScriptName path"
+    "requires": null
    },
    "2": {
     "status": "implemented",
     "name": "SELECT",
-    "requires": "C3",
-    "note": "needs core hook C3; the engine names its interim ScriptName path"
+    "requires": null
    }
   },
   "group": {
