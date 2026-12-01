@@ -236,8 +236,9 @@ public:
     // True when the calling thread may run a world-only READ (a Group or Guild method) now: the world thread with the
     // maps idle. A map-thread handler gets a Lua error instead of a racy read of world-owned social state.
     virtual bool worldOnlyReadOk() { return true; }
-    // RegisterInstanceEvent / RegisterMapEvent on a dungeon or raid map need core hook C11 (the core's InstanceMapScript is
-    // database-bound): true when `mapId` is a dungeon or raid map.
+    // RegisterInstanceEvent / RegisterMapEvent on a dungeon or raid map: true when `mapId` is a dungeon or raid map. Its
+    // CREATURE_CREATE and GAMEOBJECT_CREATE events work through the C1/C2 add hooks; every other event needs core hook
+    // C11 (the core's InstanceMapScript is database-bound).
     virtual bool mapIsInstanced(uint32_t /*mapId*/) { return false; }
     // RegisterCommand: true when `name` (lower case) equals or is a prefix of a root of the core's command table, or of
     // one of the module's own roots. Such a name would hijack a core command (or abort the core's command map build).

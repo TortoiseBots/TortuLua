@@ -60,6 +60,16 @@ bool ownsNotifyEvents(std::string_view scriptName, bool gameObject)
     return scriptName == (gameObject ? "forever_lua_gameobject" : "forever_lua");
 }
 
+// The Map argument of a map event (docs: Map object), built from the queued key: the hook has no Map pointer to keep.
+fl::HandleData mapArgument(MapKey const& key)
+{
+    fl::HandleData h;
+    h.kind = fl::ObjKind::Map;
+    h.mapId = key.map;
+    h.instanceId = key.instance;
+    return h;
+}
+
 // The subject as the hook saw it: its handle stamped with the hook-time map (HookWhen::map).
 static Subject stamp(Subject s, HookWhen const& when)
 {
@@ -103,6 +113,25 @@ void HookDispatch::object(HookWhen when, EluKind kind, Subject const& me, uint32
     _router.queueHook(when.creating, key, when.nowMs, kind, s.entry, event, std::move(args), s.handle, !gone);
 }
 
+// C11: the create notification of an instance map, forwarded from the C1/C2 add hooks. The docs arguments are
+// (event, instance_data, map, creature|go); instance_data is nil at this core (no generic instance data store). The event
+// is queued by GUID like every other hook event, so the map's update (or the world update for a dungeon, which has no map
+// state) runs Lua outside the core's hook stack. Only a hook-time instance map reaches this; a world map gets ADD/REMOVE.
+void HookDispatch::instanceCreated(HookWhen when, Subject const& me, uint32_t event) const
+{
+    if (!when.instanced)
+        return;
+    MapKey const key{me.handle.mapId, me.handle.instanceId};
+    if (key.instance == 0)
+        return;
+    std::vector<EventValue> args{EventValue(), EventValue(mapArgument(key)), EventValue(me.handle)};
+    if (_router.listening(EluKind::Map, key.map, event, key))
+        _router.queueHook(when.creating, key, when.nowMs, EluKind::Map, key.map, event, args, me.handle, true);
+    if (_router.listening(EluKind::Instance, key.instance, event, key))
+        _router.queueHook(when.creating, key, when.nowMs, EluKind::Instance, key.instance, event, std::move(args),
+                          me.handle, true);
+}
+
 // A server event about this subject (on_world_delete_*): the world state, in the subject's map scope; queued the same way.
 void HookDispatch::serverEvent(HookWhen when, Subject const& me, uint32_t event, bool gone) const
 {
@@ -131,9 +160,11 @@ void HookDispatch::playerMapChanged(fl::HandleData const& player, HookWhen when)
 void HookDispatch::creatureAdded(Subject const& meIn, HookWhen when) const
 {
     Subject const me = stamp(meIn, when);
-    if (!has(fl::CoreHook::AllCreature) || !_router.listening(EluKind::Creature, me, 36))
+    if (!has(fl::CoreHook::AllCreature))
         return;
-    object(when, EluKind::Creature, me, 36, {EventValue(me.handle)});
+    instanceCreated(when, me, 5);   // C11: map / instance CREATURE_CREATE (docs 5)
+    if (_router.listening(EluKind::Creature, me, 36))
+        object(when, EluKind::Creature, me, 36, {EventValue(me.handle)});
 }
 
 void HookDispatch::creatureRemoved(Subject const& meIn, HookWhen when) const
@@ -151,9 +182,11 @@ void HookDispatch::creatureRemoved(Subject const& meIn, HookWhen when) const
 void HookDispatch::gameObjectAdded(Subject const& meIn, HookWhen when) const
 {
     Subject const me = stamp(meIn, when);
-    if (!has(fl::CoreHook::AllGameObject) || !_router.listening(EluKind::GameObject, me, 12))
+    if (!has(fl::CoreHook::AllGameObject))
         return;
-    object(when, EluKind::GameObject, me, 12, {EventValue(me.handle)});
+    instanceCreated(when, me, 6);   // C11: map / instance GAMEOBJECT_CREATE (docs 6)
+    if (_router.listening(EluKind::GameObject, me, 12))
+        object(when, EluKind::GameObject, me, 12, {EventValue(me.handle)});
 }
 
 void HookDispatch::gameObjectRemoved(Subject const& meIn, HookWhen when) const

@@ -377,9 +377,13 @@ function RegisterGroupEvent(event, arg2, arg3) end
 ---@return any
 function RegisterGuildEvent(event, arg2, arg3) end
 
----@deprecated needs core hook C11
+---works for CREATURE_CREATE (5) and GAMEOBJECT_CREATE (6) when the core has the C1/C2 hooks (0.1.40); every other event still needs core hook C11. The core reuses a freed instance id, so a handler should check map:GetMapId() before acting on another run
+---@param instance_id any
+---@param event any
+---@param arg3 any
+---@param arg4 any
 ---@return any
-function RegisterInstanceEvent() end
+function RegisterInstanceEvent(instance_id, event, arg3, arg4) end
 
 ---@param entry any
 ---@param event any

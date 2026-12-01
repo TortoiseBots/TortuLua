@@ -2,7 +2,7 @@
 
 What an Eluna-style script can call in TortuLua, and every documented Eluna name it cannot. The engine side is read from the registration code itself (`src/engine/elu/*.cpp`, `src/engine/EluAlias.cpp`), the documented side from `docs/coverage/eluna-documented-api.json` (Eluna's published documentation plus the maintainers' API specification, sections 2-4 and 7). Regenerate with `tools/coverage/gen_coverage.py --write`; `tools/coverage/gen_coverage.py --check` fails when the engine registers a name this file does not list.
 
-Status is computed for the pinned core **with** the C1-C4 core hooks (ForeverCore 0.1.40, detection mask 127): those events fire globally, without the ScriptName interim path. An event whose notification still needs a hook the core lacks registers and logs `needs core hook Cn` once; `Requires` names that hook, and C5-C14 have no path on this core.
+Status is computed for the pinned core **with** the C1-C4 core hooks (ForeverCore 0.1.40, detection mask 127): those events fire globally, without the ScriptName interim path. An event whose notification still needs a hook the core lacks registers and logs `needs core hook Cn` once; `Requires` names that hook. C5-C14 have no core hook on this pin, with one exception: C11's CREATURE_CREATE and GAMEOBJECT_CREATE on dungeon and raid maps are forwarded from the C1/C2 add hooks.
 
 Status legend: **implemented** = registered and works; **stub** = the call or the registration raises the documented error (`not available on Classic 1.60`, `not available on this core`, `needs core hook Cn`); **missing** = documented and not in the engine; **extra** = in the engine and not in the documented API (our extensions, the Lua sandbox).
 
@@ -10,7 +10,7 @@ Status legend: **implemented** = registered and works; **stub** = the call or th
 
 | Family | Documented | Implemented | Stub | Missing | Implemented % | Resolvable % |
 |---|---|---|---|---|---|---|
-| Global | 110 | 106 | 4 | 0 | 96% | 100% |
+| Global | 110 | 107 | 3 | 0 | 97% | 100% |
 | Object | 30 | 13 | 17 | 0 | 43% | 100% |
 | WorldObject | 51 | 49 | 2 | 0 | 96% | 100% |
 | Unit | 167 | 164 | 3 | 0 | 98% | 100% |
@@ -33,7 +33,7 @@ Status legend: **implemented** = registered and works; **stub** = the call or th
 | ElunaProcInfo | 28 | 27 | 1 | 0 | 96% | 100% |
 | SpellInfo | 190 | 186 | 4 | 0 | 98% | 100% |
 | events: server | 34 | 31 | 3 | 0 | 91% | 100% |
-| events: player | 51 | 28 | 23 | 0 | 55% | 100% |
+| events: player | 51 | 33 | 18 | 0 | 65% | 100% |
 | events: creature | 28 | 27 | 1 | 0 | 96% | 100% |
 | events: gameobject | 13 | 10 | 3 | 0 | 77% | 100% |
 | events: item | 8 | 4 | 4 | 0 | 50% | 100% |
@@ -43,12 +43,12 @@ Status legend: **implemented** = registered and works; **stub** = the call or th
 | events: item gossip | 2 | 2 | 0 | 0 | 100% | 100% |
 | events: group | 7 | 5 | 2 | 0 | 71% | 100% |
 | events: guild | 11 | 9 | 2 | 0 | 82% | 100% |
-| events: map | 7 | 3 | 4 | 0 | 43% | 100% |
-| events: instance | 7 | 3 | 4 | 0 | 43% | 100% |
+| events: map | 7 | 5 | 2 | 0 | 71% | 100% |
+| events: instance | 7 | 2 | 5 | 0 | 29% | 100% |
 | events: packet | 2 | 2 | 0 | 0 | 100% | 100% |
 | events: battleground | 4 | 4 | 0 | 0 | 100% | 100% |
 | events: spell | 23 | 0 | 23 | 0 | 0% | 100% |
-| **all** | **1443** | **1298** | **145** | **0** | **90%** | **100%** |
+| **all** | **1443** | **1305** | **138** | **0** | **90%** | **100%** |
 
 `Implemented %` counts the names a script can call and get a result; `Resolvable %` also counts the documented stubs (the call exists and raises the documented error instead of `attempt to call a nil value`). A class row counts the class's own documented methods; inherited ones are counted on the class the documentation declares them on.
 
@@ -141,7 +141,7 @@ Test-mode only: 19 names in 8 toolkit tables (`Event`, `Timer`, `Cmd`, `World`, 
 | `RegisterGameObjectGossipEvent` | implemented |  |
 | `RegisterGroupEvent` | implemented |  |
 | `RegisterGuildEvent` | implemented |  |
-| `RegisterInstanceEvent` | **stub** | stub: needs core hook C11 |
+| `RegisterInstanceEvent` | implemented | works for CREATURE_CREATE (5) and GAMEOBJECT_CREATE (6) when the core has the C1/C2 hooks (0.1.40); every other event still needs core hook C11. The core reuses a freed instance id, so a handler should check map:GetMapId() before acting on another run |
 | `RegisterItemEvent` | implemented |  |
 | `RegisterItemGossipEvent` | implemented |  |
 | `RegisterMapEvent` | implemented |  |
@@ -1478,11 +1478,11 @@ Note: implemented, but unreachable from scripts until core spell hooks exist.
 | 15 | REPUTATION_CHANGE | REPUTATION_CHANGE | implemented |  |  |
 | 16 | TALENTS_CHANGE | TALENTS_CHANGE | implemented |  |  |
 | 17 | TALENTS_RESET | TALENTS_RESET | implemented |  |  |
-| 18 | CHAT | CHAT | **stub** | C6 | stub: needs core hook C6 |
-| 19 | WHISPER | WHISPER | **stub** | C6 | stub: needs core hook C6 |
-| 20 | GROUP_CHAT | GROUP_CHAT | **stub** | C6 | stub: needs core hook C6 |
-| 21 | GUILD_CHAT | GUILD_CHAT | **stub** | C6 | stub: needs core hook C6 |
-| 22 | CHANNEL_CHAT | CHANNEL_CHAT | **stub** | C6 | stub: needs core hook C6 |
+| 18 | CHAT | CHAT | implemented |  | a changed message is written back; a false return cannot block it (the core's OnChat hook is void) |
+| 19 | WHISPER | WHISPER | implemented |  | a changed message is written back; a false return cannot block it (the core's OnChat hook is void) |
+| 20 | GROUP_CHAT | GROUP_CHAT | implemented |  | a changed message is written back; a false return cannot block it (the core's OnChat hook is void) |
+| 21 | GUILD_CHAT | GUILD_CHAT | implemented |  | a changed message is written back; a false return cannot block it (the core's OnChat hook is void) |
+| 22 | CHANNEL_CHAT | CHANNEL_CHAT | implemented |  | a changed message is written back; a false return cannot block it (the core's OnChat hook is void) |
 | 23 | EMOTE | EMOTE | **stub** | C5 | stub: needs core hook C5 |
 | 24 | TEXT_EMOTE | TEXT_EMOTE | implemented |  |  |
 | 25 | SAVE | SAVE | implemented |  |  |
@@ -1631,19 +1631,19 @@ Note: implemented, but unreachable from scripts until core spell hooks exist.
 | 2 | LOAD | LOAD | **stub** | C11 | stub: needs core hook C11 |
 | 3 | UPDATE | UPDATE | implemented |  |  |
 | 4 | PLAYER_ENTER | PLAYER_ENTER | implemented |  |  |
-| 5 | CREATURE_CREATE | CREATURE_CREATE | **stub** | C11 | stub: needs core hook C11 |
-| 6 | GAMEOBJECT_CREATE | GAMEOBJECT_CREATE | **stub** | C11 | stub: needs core hook C11 |
+| 5 | CREATURE_CREATE | CREATURE_CREATE | implemented |  | dungeon and raid maps only (C11): the C1 add hook forwards it; registering it for a world map raises |
+| 6 | GAMEOBJECT_CREATE | GAMEOBJECT_CREATE | implemented |  | dungeon and raid maps only (C11): the C2 add hook forwards it; registering it for a world map raises |
 | 7 | CHECK_ENCOUNTER | CHECK_ENCOUNTER | **stub** | C11 | stub: needs core hook C11 |
 ### Events: instance
 
 | id | Documented name | Registered name | Status | Requires | Note |
 |---|---|---|---|---|---|
-| 1 | INITIALIZE | INITIALIZE | implemented |  |  |
+| 1 | INITIALIZE | INITIALIZE | **stub** | C11 | stub: needs core hook C11 |
 | 2 | LOAD | LOAD | **stub** | C11 | stub: needs core hook C11 |
-| 3 | UPDATE | UPDATE | implemented |  |  |
-| 4 | PLAYER_ENTER | PLAYER_ENTER | implemented |  |  |
-| 5 | CREATURE_CREATE | CREATURE_CREATE | **stub** | C11 | stub: needs core hook C11 |
-| 6 | GAMEOBJECT_CREATE | GAMEOBJECT_CREATE | **stub** | C11 | stub: needs core hook C11 |
+| 3 | UPDATE | UPDATE | **stub** | C11 | stub: needs core hook C11 |
+| 4 | PLAYER_ENTER | PLAYER_ENTER | **stub** | C11 | stub: needs core hook C11 |
+| 5 | CREATURE_CREATE | CREATURE_CREATE | implemented |  | dungeon and raid maps (C11) via the C1 add hook; the argument is the instance's own map |
+| 6 | GAMEOBJECT_CREATE | GAMEOBJECT_CREATE | implemented |  | dungeon and raid maps (C11) via the C2 add hook; the argument is the instance's own map |
 | 7 | CHECK_ENCOUNTER | CHECK_ENCOUNTER | **stub** | C11 | stub: needs core hook C11 |
 ### Events: packet
 
@@ -1729,5 +1729,5 @@ The documentation pages list event names without numeric ids; the maintainers' A
 
 * Globals: `set(L, "Name", fl::safe<fn>)` in `registerGlobals`/`registerGameGlobals`, the `ForeverData` table of `registerForeverData`, and `print`/`require` of `registerCommon`.
 * Class methods: the `luaL_Reg` tables passed to `addMethods` (plus `Corpse`, `BattleGround`, the `Map` methods of `registerBattleGroundMethods`, `Aura` where the engine has it) and the section 7 stubs of `addStubMethod` and the core stubs of `addCoreStubMethod`; inheritance from the `createClass` calls.
-* Events: the `SpecRow` tables of `EluAlias.cpp`, joined to the families by `eluEventSpec`; the hook note comes from `hookGapFor` and the Classic-era note from `classicStubFor` (`EluCommon.cpp`), evaluated for the pinned core (ForeverCore 0.1.40: C1-C4 present, C5-C14 absent).
+* Events: the `SpecRow` tables of `EluAlias.cpp`, joined to the families by `eluEventSpec`; the hook note comes from `hookGapFor` and the Classic-era note from `classicStubFor` (`EluCommon.cpp`), evaluated for the pinned core (ForeverCore 0.1.40: C1-C4 present, C5-C14 absent except the C11 create events forwarded from C1/C2).
 * Stub detection: the registered C++ function (or the single function it only forwards to) raises `not available on Classic 1.60`, `needs core hook Cn` or `not available on this server`; a name registered with `addCoreStubMethod` or raising `not available on this core` is a core stub.
