@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+* **Live selftest scripts for rows R4, R5, R6 and R8:** creature gossip with two options and a code box (plus
+  world-database setup and teardown SQL for creature 90001), packet and battleground events, item use and item gossip
+  select on a Hearthstone, and the bot API snapshot; `scripts/selftest/README.md` gives the setup and the expected
+  PASS/FAIL log lines.
 * **Native creature and game object events on ForeverCore 0.1.40:** the C1-C4 core hooks are detected on the pinned
   core (detection mask 127), so creature `ADD`/`REMOVE`/`ENTER_COMBAT`/`LEAVE_COMBAT`/`DIED`/`SPAWN`, game object
   `ADD`/`REMOVE`/`USE`, global item use, player gossip and player `COMMAND` fire without a template `ScriptName`.
