@@ -1,6 +1,6 @@
 // E6: the core hooks C1-C4 (the maintainers' API specification, section 6). The game-free half is tested here on the fake world:
 // the event dispatch of every hook under a core that has it and a core that does not (Config::coreHooks), the
-// notify-only creature/game object events (and that a creature with a ScriptName is skipped), the item-use destroy
+// notify-only creature/game object events (and that only this module's own ScriptName AI is skipped), the item-use destroy
 // guard, the command claim and the security check, and the "needs core hook" lines. The adapters that turn core objects
 // into handles are compiled only against the core (the game-side build). There is no AI wrapper: the module never
 // replaces an AI.
@@ -126,7 +126,7 @@ TEST_CASE("core hooks: only the hooks the core has silence the log, and the AI-o
     CHECK_FALSE(full.host.logContains("needs core hook C2"));
 }
 
-TEST_CASE("hook dispatch: the creature notifications only queue; the map update runs them, for a creature without a ScriptName only")
+TEST_CASE("hook dispatch: the creature notifications only queue; the map update runs them for every entry")
 {
     {
         HooksRig rig(kAllHooks);
@@ -139,10 +139,10 @@ TEST_CASE("hook dispatch: the creature notifications only queue; the map update 
                "RegisterCreatureEvent(77, 2, function(ev, cr) log[#log+1] = 'e' .. ev .. ':' .. cr:GetGUIDLow() return true end)\n"
                "RegisterCreatureEvent(77, 4, function(ev, cr, k) log[#log+1] = 'e' .. ev .. ':' .. k:GetGUIDLow() end)\n"
                "RegisterCreatureEvent(77, 5, function(ev, cr) log[#log+1] = 'e' .. ev end)");
-        rig.dispatch.creatureEngaged(subject(c, 77), 0, handle(killer));
-        rig.dispatch.creatureLeftCombat(subject(c, 77), 0);
-        rig.dispatch.creatureDied(subject(c, 77), 0, handle(killer));
-        rig.dispatch.creatureAppeared(subject(c, 77), 0);
+        rig.dispatch.creatureEngaged(subject(c, 77), handle(killer));
+        rig.dispatch.creatureLeftCombat(subject(c, 77));
+        rig.dispatch.creatureDied(subject(c, 77), handle(killer));
+        rig.dispatch.creatureAppeared(subject(c, 77));
         // A hook runs no Lua: four events wait as plain values, nothing reached the handlers (or the host).
         CHECK(rig.ok("return #log") == "0");
         CHECK(flh::hookQueue().size() == 4);
@@ -150,19 +150,13 @@ TEST_CASE("hook dispatch: the creature notifications only queue; the map update 
         CHECK(rig.drain() == 4);
         CHECK(rig.ok("return table.concat(log, ',')") == "e1:1:5,e2:1,e4:5,e5");
         CHECK(flh::hookQueue().size() == 0);
-        // A creature with a ScriptName keeps its own AI: its events come from the ScriptName path, never from here.
-        rig.ok("log = {}");
-        rig.dispatch.creatureEngaged(subject(c, 77), 123, handle(killer));
-        rig.dispatch.creatureLeftCombat(subject(c, 77), 123);
-        rig.dispatch.creatureDied(subject(c, 77), 123, handle(killer));
-        rig.dispatch.creatureAppeared(subject(c, 77), 123);
-        CHECK(flh::hookQueue().size() == 0);
-        CHECK(rig.drain() == 0);
-        CHECK(rig.ok("return #log") == "0");
+        // The dispatch does not filter by ScriptName: the core adapter skips only the module's own forever_lua AI
+        // (flh::ownsNotifyEvents), so a C++-scripted creature reaches the handlers through this path too.
         // Another entry is not this handler's: nothing is even queued for it.
+        rig.ok("log = {}");
         fl::HandleData other = FakeHost::creature(2, 0, 0, 78);
         rig.host.add(other, fl::ObjectInfo());
-        rig.dispatch.creatureEngaged(subject(other, 78), 0, handle(killer));
+        rig.dispatch.creatureEngaged(subject(other, 78), handle(killer));
         CHECK(flh::hookQueue().size() == 0);
         CHECK(rig.ok("return #log") == "0");
     }
@@ -179,10 +173,10 @@ TEST_CASE("hook dispatch: the creature notifications only queue; the map update 
                    "RegisterCreatureEvent(77, 2, function() n = n + 1 end)\n"
                    "RegisterCreatureEvent(77, 4, function() n = n + 1 end)\n"
                    "RegisterCreatureEvent(77, 5, function() n = n + 1 end)");
-            rig.dispatch.creatureEngaged(subject(c, 77), 0, fl::EventValue());
-            rig.dispatch.creatureLeftCombat(subject(c, 77), 0);
-            rig.dispatch.creatureDied(subject(c, 77), 0, fl::EventValue());
-            rig.dispatch.creatureAppeared(subject(c, 77), 0);
+            rig.dispatch.creatureEngaged(subject(c, 77), fl::EventValue());
+            rig.dispatch.creatureLeftCombat(subject(c, 77));
+            rig.dispatch.creatureDied(subject(c, 77), fl::EventValue());
+            rig.dispatch.creatureAppeared(subject(c, 77));
             CHECK(flh::hookQueue().size() == 0);
             CHECK(rig.drain() == 0);
             CHECK(rig.ok("return n") == "0");
@@ -208,8 +202,8 @@ TEST_CASE("hook dispatch: a LEAVE_COMBAT handler that despawns its creature neve
     size_t const before = rig.host.gameCalls.size();
     for (fl::HandleData const* mob : {&a, &b})   // the core's loop over the combat references
     {
-        rig.dispatch.creatureLeftCombat(subject(*mob, 77), 0);
-        rig.dispatch.creatureDied(subject(*mob, 77), 0, fl::EventValue());
+        rig.dispatch.creatureLeftCombat(subject(*mob, 77));
+        rig.dispatch.creatureDied(subject(*mob, 77), fl::EventValue());
     }
     // Inside the loop (the hooks) the host saw nothing: no despawn, no kill, no object access at all.
     CHECK(rig.host.gameCalls.size() == before);
@@ -240,8 +234,8 @@ TEST_CASE("hook dispatch: the drain looks the GUID up again; a gone object drops
            "RegisterServerEvent(31, function(ev, o) log[#log+1] = 'del:' .. tostring(o:IsInWorld()) end)");
     // The creature leaves combat and then leaves the world; the game object is used and then removed, all before the map
     // updates again.
-    rig.dispatch.creatureLeftCombat(subject(c, 77), 0);
-    rig.dispatch.gameObjectUsed(subject(go, 88), 0, handle(pl));
+    rig.dispatch.creatureLeftCombat(subject(c, 77));
+    rig.dispatch.gameObjectUsed(subject(go, 88), handle(pl));
     rig.dispatch.creatureRemoved(subject(c, 77));
     rig.dispatch.gameObjectRemoved(subject(go, 88));
     rig.host.remove(c);
@@ -376,8 +370,8 @@ TEST_CASE("creation replay: lifecycle events of an object that is gone are dropp
            "end)");
     flh::HookWhen const creating{true, 1000, flh::MapKey{30, 5}};
     rig.dispatch.creatureAdded(subject(c, 77), creating);
-    rig.dispatch.creatureAppeared(subject(c, 77), 0, creating);
-    rig.dispatch.creatureDied(subject(c, 77), 0, fl::EventValue(), creating);
+    rig.dispatch.creatureAppeared(subject(c, 77), creating);
+    rig.dispatch.creatureDied(subject(c, 77), fl::EventValue(), creating);
     rig.dispatch.creatureRemoved(subject(c, 77), creating);
     CHECK(flh::creationQueue().size() == 4);
     CHECK(rig.router.replayCreation(flh::MapKey{30, 5}) == 1);   // only the REMOVE ran
@@ -402,7 +396,7 @@ TEST_CASE("hook queue saturation is never silent: counted per map, one warning a
     rig.host.add(c, fl::ObjectInfo());
     rig.ok("n = 0 RegisterCreatureEvent(77, 2, function() n = n + 1 end)");
     for (size_t i = 0; i < flh::HookQueue::kMaxPerMap + 3; ++i)
-        rig.dispatch.creatureLeftCombat(subject(c, 77), 0, flh::HookWhen{false, 5});
+        rig.dispatch.creatureLeftCombat(subject(c, 77), flh::HookWhen{false, 5});
     CHECK(flh::hookQueue().size() == flh::HookQueue::kMaxPerMap);
     CHECK(flh::hookQueue().dropped() == 3);
     CHECK(rig.host.logContains("1 core-hook events were dropped (the event queue of the map is full)"));   // at once
@@ -499,7 +493,7 @@ TEST_CASE("hook queue: per-map cap, the world sweep and order per map")
         CHECK(ordered[i].event == i);
 }
 
-TEST_CASE("hook dispatch: the game object use notification queues and skips an object with a ScriptName")
+TEST_CASE("hook dispatch: the game object use notification queues for every object")
 {
     HooksRig rig(kAllHooks);
     fl::HandleData go = FakeHost::gameObject(2, 0, 0, 88);
@@ -507,8 +501,8 @@ TEST_CASE("hook dispatch: the game object use notification queues and skips an o
     rig.host.add(go, fl::ObjectInfo());
     rig.host.add(pl, fl::ObjectInfo());
     rig.ok("log = {}\nRegisterGameObjectEvent(88, 14, function(ev, o, p) log[#log+1] = ev .. ':' .. o:GetGUIDLow() .. ':' .. p:GetGUIDLow() end)");
-    rig.dispatch.gameObjectUsed(subject(go, 88), 0, handle(pl));
-    rig.dispatch.gameObjectUsed(subject(go, 88), 55, handle(pl));   // a ScriptName game object fires it from its own AI
+    // The dispatch does not filter by ScriptName: the core adapter skips only the module's own forever_lua_gameobject.
+    rig.dispatch.gameObjectUsed(subject(go, 88), handle(pl));
     CHECK(rig.ok("return #log") == "0");
     CHECK(flh::hookQueue().size() == 1);
     rig.drain();
@@ -516,7 +510,7 @@ TEST_CASE("hook dispatch: the game object use notification queues and skips an o
     HooksRig none(static_cast<unsigned>(fl::CoreHook::AllGameObject));
     none.host.add(go, fl::ObjectInfo());
     none.ok("n = 0 RegisterGameObjectEvent(88, 14, function() n = n + 1 end)");
-    none.dispatch.gameObjectUsed(subject(go, 88), 0, handle(pl));
+    none.dispatch.gameObjectUsed(subject(go, 88), handle(pl));
     CHECK(flh::hookQueue().size() == 0);
     CHECK(none.drain() == 0);
     CHECK(none.ok("return n") == "0");
@@ -686,6 +680,22 @@ TEST_CASE("hook dispatch: the command event runs before the core and a false ret
     }
 }
 
+TEST_CASE("owned notify events: only this module's own ScriptName AIs are skipped")
+{
+    CHECK(flh::ownsNotifyEvents("forever_lua", false));
+    CHECK(flh::ownsNotifyEvents("forever_lua_gameobject", true));
+    // The two names are not interchangeable: a creature AI is not a game object AI and vice versa.
+    CHECK_FALSE(flh::ownsNotifyEvents("forever_lua_gameobject", false));
+    CHECK_FALSE(flh::ownsNotifyEvents("forever_lua", true));
+    // A core script's creature keeps its AI and still gets the events.
+    CHECK_FALSE(flh::ownsNotifyEvents("npc_guard_generic", false));
+    CHECK_FALSE(flh::ownsNotifyEvents("", false));
+    CHECK_FALSE(flh::ownsNotifyEvents("", true));
+    // ObjectMgr stores the names exactly: the comparison is case-sensitive and does not trim.
+    CHECK_FALSE(flh::ownsNotifyEvents("FOREVER_LUA", false));
+    CHECK_FALSE(flh::ownsNotifyEvents("forever_lua ", true));
+}
+
 TEST_CASE("RegisterCommand through C4: the claim is exact and the engine's security level keeps E3's GM gate")
 {
     std::vector<fl::Engine::LuaCommand> cmds(2);
@@ -738,13 +748,13 @@ TEST_CASE("hook dispatch: creature and game object hooks queue by GUID while the
     flh::HookWhen const creating{true, 1000};
     // CreateMap holds the core's exclusive map lock: no Lua runs, the events wait in the creation queue as plain values.
     rig.dispatch.creatureAdded(subject(c, 77), creating);
-    rig.dispatch.creatureAppeared(subject(c, 77), 0, creating);
+    rig.dispatch.creatureAppeared(subject(c, 77), creating);
     rig.dispatch.gameObjectAdded(subject(go, 88), creating);
     CHECK(rig.ok("return #log") == "0");
     CHECK(flh::creationQueue().size() == 3);
     // A hook that arrives after the creation but before the replay goes behind the creation queue (the order is kept),
     // not into the hook queue.
-    rig.dispatch.creatureDied(subject(c, 77), 0, fl::EventValue());
+    rig.dispatch.creatureDied(subject(c, 77), fl::EventValue());
     CHECK(flh::creationQueue().size() == 4);
     CHECK(flh::hookQueue().size() == 0);
     flh::EluRouter router([&rig](fl::EluKind, std::optional<flh::MapKey>) { return unowned(rig.e()); });

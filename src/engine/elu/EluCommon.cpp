@@ -372,8 +372,9 @@ char const* hookGapFor(fl::Config const& cfg, fl::EluKind kind, uint32_t event)
     {
         case fl::EluKind::Creature:
             // The hooks are notify only (the module never replaces an AI): ADD/REMOVE and ENTER_COMBAT, LEAVE_COMBAT,
-            // DIED, SPAWN for creatures without a ScriptName (RESET has no hook: it stays a ScriptName event). Every other creature event, and these for a creature with
-            // a ScriptName, fire only from the ScriptName forever_lua (noteEventGaps says so).
+            // DIED, SPAWN fire for every entry, with or without a ScriptName (RESET has no hook: it stays a ScriptName
+            // event). The hook skips only this module's own forever_lua AI, which fires the same events itself. Every
+            // other creature event fires only from the ScriptName forever_lua (noteEventGaps says so).
             if (event == 30)
                 return "C9";
             if (event == 36 || event == 37)
@@ -390,8 +391,8 @@ char const* hookGapFor(fl::Config const& cfg, fl::EluKind kind, uint32_t event)
                 return gameObjectUse ? nullptr : "C2";
             return nullptr;   // ScriptName forever_lua_gameobject (noteEventGaps says so)
         case fl::EluKind::Item:
-            // C3 (PR #378) adds the use of every item only; quest accept, expire and remove still need the item's
-            // ScriptName forever_lua_item, in every core. DUMMY_EFFECT needs C9; ADD, EQUIP and UNEQUIP need C13.
+            // C3 (ForeverCore 0.1.40) adds the use of every item only; quest accept, expire and remove still need the
+            // item's ScriptName forever_lua_item, in every core. DUMMY_EFFECT needs C9; ADD, EQUIP and UNEQUIP need C13.
             if (event == 1)
                 return "C9";
             if (event == 6 || event == 7 || event == 8)
@@ -492,8 +493,9 @@ void noteEventGaps(lua_State* L, fl::EluKind kind, uint32_t event)
     }
     if (kind == fl::EluKind::Creature || kind == fl::EluKind::GameObject)
     {
-        // No core hook replaces an AI, so the events that need the AI exist only for the ScriptName path; the hooked
-        // events also fire there (and the hook skips a creature that has a ScriptName, so nothing fires twice).
+        // No core hook replaces an AI, so the events that need the AI exist only for the ScriptName path. The hooked
+        // events fire for every entry; the hook skips only this module's own forever_lua / forever_lua_gameobject AI,
+        // which fires them itself, so nothing fires twice.
         bool const creature = kind == fl::EluKind::Creature;
         bool const hooked = creature ? (event == 1 || event == 2 || event == 4 || event == 5 || event == 36 || event == 37 ||
                                         event == 30)

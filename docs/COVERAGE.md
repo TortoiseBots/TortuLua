@@ -2,7 +2,7 @@
 
 What an Eluna-style script can call in TortuLua, and every documented Eluna name it cannot. The engine side is read from the registration code itself (`src/engine/elu/*.cpp`, `src/engine/EluAlias.cpp`), the documented side from `docs/coverage/eluna-documented-api.json` (Eluna's published documentation plus the maintainers' API specification, sections 2-4 and 7). Regenerate with `tools/coverage/gen_coverage.py --write`; `tools/coverage/gen_coverage.py --check` fails when the engine registers a name this file does not list.
 
-Status is computed for the pinned core **without** the C1-C4 core hooks: an event whose notification needs a hook registers and logs `needs core hook Cn` once. `Requires` names that hook; a conditional hook (`C1`/`C2`/`C3`) also has the interim ScriptName path the engine names in that line, an unconditional one (C5-C14) has no path on this core.
+Status is computed for the pinned core **with** the C1-C4 core hooks (ForeverCore 0.1.40, detection mask 127): those events fire globally, without the ScriptName interim path. An event whose notification still needs a hook the core lacks registers and logs `needs core hook Cn` once; `Requires` names that hook, and C5-C14 have no path on this core.
 
 Status legend: **implemented** = registered and works; **stub** = the call or the registration raises the documented error (`not available on Classic 1.60`, `not available on this core`, `needs core hook Cn`); **missing** = documented and not in the engine; **extra** = in the engine and not in the documented API (our extensions, the Lua sandbox).
 
@@ -15,7 +15,7 @@ Status legend: **implemented** = registered and works; **stub** = the call or th
 | WorldObject | 51 | 49 | 2 | 0 | 96% | 100% |
 | Unit | 167 | 164 | 3 | 0 | 98% | 100% |
 | Player | 263 | 241 | 22 | 0 | 92% | 100% |
-| Creature | 94 | 87 | 0 | 7 | 93% | 93% |
+| Creature | 94 | 90 | 4 | 0 | 96% | 100% |
 | GameObject | 20 | 19 | 1 | 0 | 95% | 100% |
 | Item | 66 | 58 | 8 | 0 | 88% | 100% |
 | Group | 27 | 27 | 0 | 0 | 100% | 100% |
@@ -33,7 +33,7 @@ Status legend: **implemented** = registered and works; **stub** = the call or th
 | ElunaProcInfo | 28 | 27 | 1 | 0 | 96% | 100% |
 | SpellInfo | 190 | 186 | 4 | 0 | 98% | 100% |
 | events: server | 34 | 31 | 3 | 0 | 91% | 100% |
-| events: player | 51 | 27 | 24 | 0 | 53% | 100% |
+| events: player | 51 | 28 | 23 | 0 | 55% | 100% |
 | events: creature | 28 | 27 | 1 | 0 | 96% | 100% |
 | events: gameobject | 13 | 10 | 3 | 0 | 77% | 100% |
 | events: item | 8 | 4 | 4 | 0 | 50% | 100% |
@@ -48,11 +48,11 @@ Status legend: **implemented** = registered and works; **stub** = the call or th
 | events: packet | 2 | 2 | 0 | 0 | 100% | 100% |
 | events: battleground | 4 | 4 | 0 | 0 | 100% | 100% |
 | events: spell | 23 | 0 | 23 | 0 | 0% | 100% |
-| **all** | **1443** | **1294** | **142** | **7** | **90%** | **100%** |
+| **all** | **1443** | **1298** | **145** | **0** | **90%** | **100%** |
 
 `Implemented %` counts the names a script can call and get a result; `Resolvable %` also counts the documented stubs (the call exists and raises the documented error instead of `attempt to call a nil value`). A class row counts the class's own documented methods; inherited ones are counted on the class the documentation declares them on.
 
-Class notes: `AuraEffect` — implemented, but unreachable from scripts until core spell hooks exist; `ElunaProcInfo` — implemented, but unreachable from scripts until core spell hooks exist.
+Class notes: `Object` — the 17 update-field and flag stubs: this core stores typed update-field fragments, and the setter type is private to its entity classes (Object/Updates/UpdateField.h: UpdateFieldPrivateSetter), so there is no public by-index or by-flag reader/writer; `Map` — the two instance-data stubs: this core's InstanceScript has no generic data store; encounter state is boss-state and persistent-value members registered by C++ scripts (Instances/InstanceScript.h); `AuraEffect` — implemented, but unreachable from scripts until core spell hooks exist; `ElunaProcInfo` — implemented, but unreachable from scripts until core spell hooks exist.
 
 Test-mode only: 19 names in 8 toolkit tables (`Event`, `Timer`, `Cmd`, `World`, `Db`, `Json`, `Gm`, the `Data` alias) are installed with `Mode = test` and are not part of the eluna surface (appendix A).
 
@@ -193,6 +193,8 @@ Test-mode only: 19 names in 8 toolkit tables (`Event`, `Timer`, `Cmd`, `World`, 
 | `require` | Lua sandbox module loader (Api.cpp registerCommon, both modes) |
 
 ### Class `Object`
+
+Note: the 17 update-field and flag stubs: this core stores typed update-field fragments, and the setter type is private to its entity classes (Object/Updates/UpdateField.h: UpdateFieldPrivateSetter), so there is no public by-index or by-flag reader/writer.
 
 | Documented method | Status | Note |
 |---|---|---|
@@ -728,13 +730,13 @@ Test-mode only: 19 names in 8 toolkit tables (`Event`, `Timer`, `Cmd`, `World`, 
 | `AttackStart` | implemented |  |
 | `CallAssistance` | implemented |  |
 | `CallForHelp` | implemented |  |
-| `CanAggro` | **missing** |  |
+| `CanAggro` | **stub** | stub: not available (this core); no core aggro predicate: eligibility is Creature::CanStartAttack(Unit const*, bool), which needs a target |
 | `CanAssistTo` | implemented |  |
-| `CanCompleteQuest` | **missing** |  |
+| `CanCompleteQuest` | implemented |  |
 | `CanFly` | implemented |  |
 | `CanStartAttack` | implemented |  |
 | `CanSwim` | implemented |  |
-| `CanWalk` | **missing** |  |
+| `CanWalk` | **stub** | stub: not available (this core); the core has IsWalking()/SetWalk() and the CreatureChaseMovementType::CanWalk chase mode, not a walking-capability query |
 | `ClearFixate` | implemented |  |
 | `ClearThreat` | implemented |  |
 | `ClearThreatList` | implemented |  |
@@ -777,7 +779,7 @@ Test-mode only: 19 names in 8 toolkit tables (`Event`, `Timer`, `Cmd`, `World`, 
 | `HasSpellCooldown` | implemented |  |
 | `IsBoss` | implemented |  |
 | `IsCivilian` | implemented |  |
-| `IsDamageEnoughForLootingAndReward` | **missing** |  |
+| `IsDamageEnoughForLootingAndReward` | **stub** | stub: not available (this core); the core keeps Creature::m_PlayerDamageReq and the LowerPlayerDamageReq/ResetPlayerDamageReq helpers, but no loot/reward predicate |
 | `IsDungeonBoss` | implemented |  |
 | `IsElite` | implemented |  |
 | `IsGuard` | implemented |  |
@@ -786,19 +788,19 @@ Test-mode only: 19 names in 8 toolkit tables (`Event`, `Timer`, `Cmd`, `World`, 
 | `IsRegeneratingHealth` | implemented |  |
 | `IsReputationGainDisabled` | implemented |  |
 | `IsTappedBy` | implemented |  |
-| `IsTargetableForAttack` | **missing** |  |
+| `IsTargetableForAttack` | implemented |  |
 | `IsTrigger` | implemented |  |
 | `IsWorldBoss` | implemented |  |
 | `MoveWaypoint` | implemented |  |
 | `RemoveCorpse` | implemented |  |
-| `RemoveFromWorld` | **missing** |  |
+| `RemoveFromWorld` | implemented | ordinary world creatures only: a creature owned by a player (a pet, guardian, minion, totem or charm) is refused, its owner's pet lifecycle removes it |
 | `RemoveLootMode` | implemented |  |
 | `ResetAllThreat` | implemented |  |
 | `ResetLootMode` | implemented |  |
 | `Respawn` | implemented |  |
 | `SaveToDB` | implemented |  |
 | `SelectVictim` | implemented |  |
-| `SetAggroEnabled` | **missing** |  |
+| `SetAggroEnabled` | **stub** | stub: not available (this core); no aggro-enabled flag; Creature::SetReactState(REACT_PASSIVE) is the core's control |
 | `SetDeathState` | implemented |  |
 | `SetDefaultMovementType` | implemented |  |
 | `SetDisableGravity` | implemented |  |
@@ -875,8 +877,8 @@ Test-mode only: 19 names in 8 toolkit tables (`Event`, `Timer`, `Cmd`, `World`, 
 | `GetOwner` | implemented |  |
 | `GetOwnerGUID` | implemented |  |
 | `GetQuality` | implemented |  |
-| `GetRandomProperty` | **stub** | stub: not available (this core) |
-| `GetRandomSuffix` | **stub** | stub: not available (this core) |
+| `GetRandomProperty` | **stub** | stub: not available (this core); this core has no legacy random property id: items carry ItemRandomBonusListId (Item::GetItemRandomBonusListId, m_randomBonusListId) |
+| `GetRandomSuffix` | **stub** | stub: not available (this core); this core has no legacy random suffix id: items carry ItemRandomBonusListId (Item::GetItemRandomBonusListId, m_randomBonusListId) |
 | `GetRequiredLevel` | implemented |  |
 | `GetSellPrice` | implemented |  |
 | `GetSlot` | implemented |  |
@@ -904,13 +906,13 @@ Test-mode only: 19 names in 8 toolkit tables (`Event`, `Timer`, `Cmd`, `World`, 
 | `IsRefundExpired` | implemented |  |
 | `IsSoulBound` | implemented |  |
 | `IsWeaponVellum` | **stub** | stub: not available (Classic 1.60) |
-| `SaveToDB` | **stub** | stub: not available (this server) |
+| `SaveToDB` | **stub** | stub: not available (this server); Item::SaveToDB called without a CharacterDatabaseTransaction begins and commits its own synchronous transaction: the write would block the game thread |
 | `SetBinding` | implemented |  |
 | `SetCount` | implemented |  |
 | `SetEnchantment` | implemented |  |
-| `SetOwner` | **stub** | stub: not available (this server) |
-| `SetRandomProperty` | **stub** | stub: not available (this core) |
-| `SetRandomSuffix` | **stub** | stub: not available (this core) |
+| `SetOwner` | **stub** | stub: not available (this server); the core keeps an item in its owner's inventory, update queue and database rows; rewriting only the owner guid would leave the item in the old owner's bag |
+| `SetRandomProperty` | **stub** | stub: not available (this core); this core has no legacy random property id: items carry ItemRandomBonusListId (Item::SetItemRandomBonusList, m_randomBonusListId) |
+| `SetRandomSuffix` | **stub** | stub: not available (this core); this core has no legacy random suffix id: items carry ItemRandomBonusListId (Item::SetItemRandomBonusList, m_randomBonusListId) |
 ### Class `Group`
 
 | Documented method | Status | Note |
@@ -959,8 +961,8 @@ Test-mode only: 19 names in 8 toolkit tables (`Event`, `Timer`, `Cmd`, `World`, 
 | `GetName` | implemented |  |
 | `SendPacket` | implemented |  |
 | `SendPacketToRanked` | implemented |  |
-| `SetBankTabText` | **stub** | stub: not available (Classic 1.60) |
-| `SetLeader` | **stub** | stub: not available (this server) |
+| `SetBankTabText` | **stub** | stub: not available (Classic 1.60); Classic 1.60 has no guild bank (no client window and GUILD 9/11 never fire), so the core's Guild::SetBankTabText has no tab to name |
+| `SetLeader` | **stub** | stub: not available (this server); the pinned core changes a guild leader only through Guild::HandleSetNewGuildMaster, which needs the old leader's session and its client permission checks; there is no server-side setter (Guild::_SetLeader is private) |
 | `SetMemberRank` | implemented |  |
 ### Class `Quest`
 
@@ -1043,13 +1045,15 @@ Test-mode only: 19 names in 8 toolkit tables (`Event`, `Timer`, `Cmd`, `World`, 
 | `SetStackAmount` | implemented |  |
 ### Class `Map`
 
+Note: the two instance-data stubs: this core's InstanceScript has no generic data store; encounter state is boss-state and persistent-value members registered by C++ scripts (Instances/InstanceScript.h).
+
 | Documented method | Status | Note |
 |---|---|---|
 | `Data` | implemented |  |
 | `GetAreaId` | implemented |  |
 | `GetDifficulty` | implemented |  |
 | `GetHeight` | implemented |  |
-| `GetInstanceData` | **stub** | stub: not available (this core) |
+| `GetInstanceData` | **stub** | stub: not available (this core); no generic instance data store to read (see the Map class note) |
 | `GetInstanceId` | implemented |  |
 | `GetMapId` | implemented |  |
 | `GetName` | implemented |  |
@@ -1062,7 +1066,7 @@ Test-mode only: 19 names in 8 toolkit tables (`Event`, `Timer`, `Cmd`, `World`, 
 | `IsEmpty` | implemented |  |
 | `IsHeroic` | implemented |  |
 | `IsRaid` | implemented |  |
-| `SaveInstanceData` | **stub** | stub: not available (this core) |
+| `SaveInstanceData` | **stub** | stub: not available (this core); no generic instance data store to save (see the Map class note) |
 | `SetWeather` | implemented |  |
 ### Class `ElunaQuery`
 
@@ -1448,8 +1452,8 @@ Note: implemented, but unreachable from scripts until core spell hooks exist.
 | 28 | AUCTION_SUCCESSFUL | AUCTION_SUCCESSFUL | implemented |  |  |
 | 29 | AUCTION_EXPIRE | AUCTION_EXPIRE | implemented |  |  |
 | 30 | ADDON_ON_MESSAGE | ADDON_ON_MESSAGE | implemented |  |  |
-| 31 | DELETE_CREATURE | DELETE_CREATURE | implemented | C1 | needs core hook C1; the engine names its interim ScriptName path |
-| 32 | DELETE_GAMEOBJECT | DELETE_GAMEOBJECT | implemented | C2 | needs core hook C2; the engine names its interim ScriptName path |
+| 31 | DELETE_CREATURE | DELETE_CREATURE | implemented |  |  |
+| 32 | DELETE_GAMEOBJECT | DELETE_GAMEOBJECT | implemented |  |  |
 | 33 | LUA_STATE_OPEN | LUA_STATE_OPEN | implemented |  |  |
 | 34 | GAME_EVENT_START | GAME_EVENT_START | **stub** | C7 | stub: needs core hook C7 |
 | 35 | GAME_EVENT_STOP | GAME_EVENT_STOP | **stub** | C7 | stub: needs core hook C7 |
@@ -1498,7 +1502,7 @@ Note: implemented, but unreachable from scripts until core spell hooks exist.
 | 39 | LEARN_TALENTS | LEARN_TALENTS | **stub** | C5 | stub: needs core hook C5 |
 | 40 | ENVIRONMENTAL_DEATH | ENVIRONMENTAL_DEATH | **stub** | C5 | stub: needs core hook C5 |
 | 41 | TRADE_ACCEPT | TRADE_ACCEPT | **stub** | C5 | stub: needs core hook C5 |
-| 42 | COMMAND | COMMAND | **stub** | C4 | stub: needs core hook C4 |
+| 42 | COMMAND | COMMAND | implemented |  |  |
 | 43 | SKILL_CHANGE | SKILL_CHANGE | **stub** | C5 | stub: needs core hook C5 |
 | 44 | LEARN_SPELL | LEARN_SPELL | **stub** | C5 | stub: needs core hook C5 |
 | 45 | ACHIEVEMENT_COMPLETE | ACHIEVEMENT_COMPLETE | **stub** |  | stub: not available (no achievements on Classic 1.60) |
@@ -1512,11 +1516,11 @@ Note: implemented, but unreachable from scripts until core spell hooks exist.
 
 | id | Documented name | Registered name | Status | Requires | Note |
 |---|---|---|---|---|---|
-| 1 | ENTER_COMBAT | ENTER_COMBAT | implemented | C1 | needs core hook C1; the engine names its interim ScriptName path |
-| 2 | LEAVE_COMBAT | LEAVE_COMBAT | implemented | C1 | needs core hook C1; the engine names its interim ScriptName path |
+| 1 | ENTER_COMBAT | ENTER_COMBAT | implemented |  |  |
+| 2 | LEAVE_COMBAT | LEAVE_COMBAT | implemented |  |  |
 | 3 | TARGET_DIED | TARGET_DIED | implemented |  | fires only for creatures whose ScriptName is forever_lua |
-| 4 | DIED | DIED | implemented | C1 | needs core hook C1; the engine names its interim ScriptName path |
-| 5 | SPAWN | SPAWN | implemented | C1 | needs core hook C1; the engine names its interim ScriptName path |
+| 4 | DIED | DIED | implemented |  |  |
+| 5 | SPAWN | SPAWN | implemented |  |  |
 | 6 | REACH_WP | REACH_WP | implemented |  | fires only for creatures whose ScriptName is forever_lua |
 | 7 | AIUPDATE | AIUPDATE | implemented |  | fires only for creatures whose ScriptName is forever_lua |
 | 8 | RECEIVE_EMOTE | RECEIVE_EMOTE | implemented |  | fires only for creatures whose ScriptName is forever_lua |
@@ -1538,8 +1542,8 @@ Note: implemented, but unreachable from scripts until core spell hooks exist.
 | 31 | QUEST_ACCEPT | QUEST_ACCEPT | implemented |  | fires only for creatures whose ScriptName is forever_lua |
 | 34 | QUEST_REWARD | QUEST_REWARD | implemented |  | fires only for creatures whose ScriptName is forever_lua |
 | 35 | DIALOG_STATUS | DIALOG_STATUS | implemented |  | fires only for creatures whose ScriptName is forever_lua |
-| 36 | ADD | ADD | implemented | C1 | needs core hook C1; the engine names its interim ScriptName path |
-| 37 | REMOVE | REMOVE | implemented | C1 | needs core hook C1; the engine names its interim ScriptName path |
+| 36 | ADD | ADD | implemented |  |  |
+| 37 | REMOVE | REMOVE | implemented |  |  |
 ### Events: gameobject
 
 | id | Documented name | Registered name | Status | Requires | Note |
@@ -1554,15 +1558,15 @@ Note: implemented, but unreachable from scripts until core spell hooks exist.
 | 8 | DAMAGED | DAMAGED | **stub** |  | stub: not available (no destructible game objects on Classic 1.60) |
 | 9 | LOOT_STATE_CHANGE | LOOT_STATE_CHANGE | implemented |  | fires only for game objects whose ScriptName is forever_lua_gameobject |
 | 10 | GO_STATE_CHANGED | GO_STATE_CHANGED | implemented |  | fires only for game objects whose ScriptName is forever_lua_gameobject |
-| 12 | ADD | ADD | implemented | C2 | needs core hook C2; the engine names its interim ScriptName path |
-| 13 | REMOVE | REMOVE | implemented | C2 | needs core hook C2; the engine names its interim ScriptName path |
-| 14 | USE | USE | implemented | C2 | needs core hook C2; the engine names its interim ScriptName path |
+| 12 | ADD | ADD | implemented |  |  |
+| 13 | REMOVE | REMOVE | implemented |  |  |
+| 14 | USE | USE | implemented |  |  |
 ### Events: item
 
 | id | Documented name | Registered name | Status | Requires | Note |
 |---|---|---|---|---|---|
 | 1 | DUMMY_EFFECT | DUMMY_EFFECT | **stub** | C9 | stub: needs core hook C9 |
-| 2 | USE | USE | implemented | C3 | needs core hook C3; the engine names its interim ScriptName path |
+| 2 | USE | USE | implemented |  |  |
 | 3 | QUEST_ACCEPT | QUEST_ACCEPT | implemented |  | fires for items whose ScriptName is forever_lua_item |
 | 4 | EXPIRE | EXPIRE | implemented |  | fires for items whose ScriptName is forever_lua_item |
 | 5 | REMOVE | REMOVE | implemented |  | fires for items whose ScriptName is forever_lua_item |
@@ -1574,7 +1578,7 @@ Note: implemented, but unreachable from scripts until core spell hooks exist.
 | id | Documented name | Registered name | Status | Requires | Note |
 |---|---|---|---|---|---|
 | 1 | HELLO | HELLO | implemented |  | the documentation says HELLO is not applicable to player gossip; the engine registers it |
-| 2 | SELECT | SELECT | implemented | C3 | needs core hook C3; the engine names its interim ScriptName path |
+| 2 | SELECT | SELECT | implemented |  |  |
 ### Events: creature gossip
 
 | id | Documented name | Registered name | Status | Requires | Note |
@@ -1591,8 +1595,8 @@ Note: implemented, but unreachable from scripts until core spell hooks exist.
 
 | id | Documented name | Registered name | Status | Requires | Note |
 |---|---|---|---|---|---|
-| 1 | HELLO | HELLO | implemented | C3 | needs core hook C3; the engine names its interim ScriptName path |
-| 2 | SELECT | SELECT | implemented | C3 | needs core hook C3; the engine names its interim ScriptName path |
+| 1 | HELLO | HELLO | implemented |  |  |
+| 2 | SELECT | SELECT | implemented |  |  |
 ### Events: group
 
 | id | Documented name | Registered name | Status | Requires | Note |
@@ -1725,5 +1729,5 @@ The documentation pages list event names without numeric ids; the maintainers' A
 
 * Globals: `set(L, "Name", fl::safe<fn>)` in `registerGlobals`/`registerGameGlobals`, the `ForeverData` table of `registerForeverData`, and `print`/`require` of `registerCommon`.
 * Class methods: the `luaL_Reg` tables passed to `addMethods` (plus `Corpse`, `BattleGround`, the `Map` methods of `registerBattleGroundMethods`, `Aura` where the engine has it) and the section 7 stubs of `addStubMethod` and the core stubs of `addCoreStubMethod`; inheritance from the `createClass` calls.
-* Events: the `SpecRow` tables of `EluAlias.cpp`, joined to the families by `eluEventSpec`; the hook note comes from `hookGapFor` and the Classic-era note from `classicStubFor` (`EluCommon.cpp`), evaluated for a core without the C1-C4 hooks.
+* Events: the `SpecRow` tables of `EluAlias.cpp`, joined to the families by `eluEventSpec`; the hook note comes from `hookGapFor` and the Classic-era note from `classicStubFor` (`EluCommon.cpp`), evaluated for the pinned core (ForeverCore 0.1.40: C1-C4 present, C5-C14 absent).
 * Stub detection: the registered C++ function (or the single function it only forwards to) raises `not available on Classic 1.60`, `needs core hook Cn` or `not available on this server`; a name registered with `addCoreStubMethod` or raising `not available on this core` is a core stub.

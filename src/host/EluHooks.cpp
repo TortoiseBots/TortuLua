@@ -27,6 +27,7 @@
 #include "Map.h"
 #include "MapManager.h"
 #include "ObjectAccessor.h"
+#include "ObjectMgr.h"
 #include "Player.h"
 #include "QuestDef.h"
 #include "RBAC.h"
@@ -437,9 +438,9 @@ public:
     }
 
 #if FL_CORE_HOOK_C3_GOSSIP
-    // PR #377: the core drops a gossip select whose source is a player or an item; this hook is the only way to answer
-    // it, and it runs only for those two sources. A player menu is keyed by its menu id, an item menu by the item entry;
-    // the docs' object argument is the source itself.
+    // ForeverCore 0.1.40: the core drops a gossip select whose source is a player or an item; this hook is the only way
+    // to answer it, and it runs only for those two sources. A player menu is keyed by its menu id, an item menu by the
+    // item entry; the docs' object argument is the source itself.
     void OnGossipSelect(Player* player, ObjectGuid source, uint32 menuId, uint32 listId, std::string const& code) override
     {
         if (!player)
@@ -480,7 +481,7 @@ public:
 #endif
 
 #if FL_CORE_HOOK_C3_ITEM_USE
-    // PR #378: before the item's own ItemScript::OnUse, for every item. true = the script stopped the use.
+    // ForeverCore 0.1.40: before the item's own ItemScript::OnUse, for every item. true = the script stopped the use.
     bool OnItemUse(Player* player, Item* item, SpellCastTargets const& targets, ObjectGuid) override
     {
         fl::Engine* const e = eng();
@@ -500,9 +501,10 @@ public:
 #endif
 
 #if FL_CORE_HOOK_C4
-    // PR #379: before the core looks the command up and before any RBAC/permission check, with the text without its
-    // leading '.' or '!'. The module's own RegisterCommand claims are security-checked here because the core's check no
-    // longer runs first; the effective level is max(1, minSecurity), as in E3 (the core command slots still require GM).
+    // ForeverCore 0.1.40: before the core looks the command up and before any RBAC/permission check, with the text
+    // without its leading '.' or '!'. The module's own RegisterCommand claims are security-checked here because the
+    // core's check no longer runs first; the effective level is max(1, minSecurity), as in E3 (the core command slots
+    // still require GM).
     bool OnCommand(Player* player, std::string_view command) override
     {
         fl::Engine* e = eng();
@@ -818,13 +820,13 @@ CreatureAI* forever_lua_creature_elu::GetAI(Creature* creature) const
 }
 
 #if FL_CORE_HOOK_C1
-// Karrz1/TrinityCore PR "AllCreatureScript": notify-only hooks for every creature (pets included). The module never
-// replaces, wraps or owns a creature AI: a creature that has a ScriptName keeps its own AI untouched (our forever_lua
-// ScriptName AI fires its Lua events itself, a C++ script keeps its class), and the notifications below skip it
-// (GetScriptId() != 0) so nothing fires twice. With no Lua handler registered every method returns at once and the
-// server behaves as the plain core. Every hook hands the dispatch a handle (a GUID), never the pointer: the remove hooks
-// run after the creature left the world, JustDied may run with the creature already out of the world, and an event that
-// must wait (the map is still being created) is queued by GUID.
+// ForeverCore 0.1.40: the AllCreatureScript notify-only hooks for every creature (pets included). The module never
+// replaces, wraps or owns a creature AI: every creature keeps its own AI (a C++ script keeps its class), and the
+// notifications below reach Lua for every entry, with or without a ScriptName. Only the module's own forever_lua AI is
+// skipped, because it fires the same Lua events itself (flh::ownsNotifyEvents). With no Lua handler registered every
+// method returns at once and the server behaves as the plain core. Every hook hands the dispatch a handle (a GUID), never
+// the pointer: the remove hooks run after the creature left the world, JustDied may run with the creature already out of
+// the world, and an event that must wait (the map is still being created) is queued by GUID.
 class forever_lua_all_creature_elu final : public AllCreatureScript
 {
 public:
@@ -843,26 +845,42 @@ public:
 #if FL_CORE_HOOK_C1_EVENTS
     void OnCreatureEngage(Creature* creature, Unit* target) override
     {
-        if (creature && !creature->GetScriptId())
-            hooks().creatureEngaged(subjectOf(creature), 0, obj(target), hookWhen(creature));
+        if (!creature)
+            return;
+        uint32 const id = creature->GetScriptId();
+        if (id && flh::ownsNotifyEvents(sObjectMgr->GetScriptName(id), false))
+            return;   // our own forever_lua AI fires this event itself
+        hooks().creatureEngaged(subjectOf(creature), obj(target), hookWhen(creature));
     }
     // Fires on every combat end of a living creature in the world (not only an evade): docs LEAVE_COMBAT.
     void OnCreatureLeaveCombat(Creature* creature) override
     {
-        if (creature && !creature->GetScriptId())
-            hooks().creatureLeftCombat(subjectOf(creature), 0, hookWhen(creature));
+        if (!creature)
+            return;
+        uint32 const id = creature->GetScriptId();
+        if (id && flh::ownsNotifyEvents(sObjectMgr->GetScriptName(id), false))
+            return;
+        hooks().creatureLeftCombat(subjectOf(creature), hookWhen(creature));
     }
     // May run with the creature out of the world (its AI despawned it): the handle then resolves to nothing.
     void OnCreatureJustDied(Creature* creature, Unit* killer) override
     {
-        if (creature && !creature->GetScriptId())
-            hooks().creatureDied(subjectOf(creature), 0, obj(killer), hookWhen(creature));
+        if (!creature)
+            return;
+        uint32 const id = creature->GetScriptId();
+        if (id && flh::ownsNotifyEvents(sObjectMgr->GetScriptName(id), false))
+            return;
+        hooks().creatureDied(subjectOf(creature), obj(killer), hookWhen(creature));
     }
     // A living creature that appeared after its spawn or respawn: docs SPAWN.
     void OnCreatureAppear(Creature* creature) override
     {
-        if (creature && !creature->GetScriptId())
-            hooks().creatureAppeared(subjectOf(creature), 0, hookWhen(creature));
+        if (!creature)
+            return;
+        uint32 const id = creature->GetScriptId();
+        if (id && flh::ownsNotifyEvents(sObjectMgr->GetScriptName(id), false))
+            return;
+        hooks().creatureAppeared(subjectOf(creature), hookWhen(creature));
     }
 #endif
 };
@@ -982,9 +1000,10 @@ public:
 };
 
 #if FL_CORE_HOOK_C2
-// Karrz1/TrinityCore PR "AllGameObjectScript": notify-only hooks for every game object (no AI is replaced; see
+// ForeverCore 0.1.40: the AllGameObjectScript notify-only hooks for every game object (no AI is replaced; see
 // forever_lua_all_creature_elu). OnGameObjectRemoveWorld runs after the object left the world (a transport fires
-// add/remove at every map crossing): only its handle goes on.
+// add/remove at every map crossing): only its handle goes on. USE reaches Lua for every object except this module's own
+// forever_lua_gameobject AI, which fires it itself.
 class forever_lua_all_gameobject_elu final : public AllGameObjectScript
 {
 public:
@@ -1004,8 +1023,12 @@ public:
     // After the AI's OnGossipHello (also when it handled the use, then the object may already be out of the world).
     void OnGameObjectUse(GameObject* go, Player* player) override
     {
-        if (go && !go->GetScriptId())
-            hooks().gameObjectUsed(subjectOf(go), 0, obj(player), hookWhen(go));
+        if (!go)
+            return;
+        uint32 const id = go->GetScriptId();
+        if (id && flh::ownsNotifyEvents(sObjectMgr->GetScriptName(id), true))
+            return;   // our own forever_lua_gameobject AI fires this event itself
+        hooks().gameObjectUsed(subjectOf(go), obj(player), hookWhen(go));
     }
 #endif
 };

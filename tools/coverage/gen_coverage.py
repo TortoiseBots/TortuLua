@@ -113,6 +113,11 @@ EVENT_NOTES = {
 CLASS_NOTES = {
     "AuraEffect": "implemented, but unreachable from scripts until core spell hooks exist",
     "ElunaProcInfo": "implemented, but unreachable from scripts until core spell hooks exist",
+    "Object": "the 17 update-field and flag stubs: this core stores typed update-field fragments, and the setter type "
+              "is private to its entity classes (Object/Updates/UpdateField.h: UpdateFieldPrivateSetter), so there is no "
+              "public by-index or by-flag reader/writer",
+    "Map": "the two instance-data stubs: this core's InstanceScript has no generic data store; encounter state is "
+           "boss-state and persistent-value members registered by C++ scripts (Instances/InstanceScript.h)",
 }
 
 METHOD_NOTES = {
@@ -128,6 +133,36 @@ METHOD_NOTES = {
     ("SpellInfo", "GetEffectDieSides"): "returns ClassicSpellValue DieSides (vanilla damaging/healing/absorbing "
                                         "effects; 0 for others)",
     ("WorldPacket", "GetOpcode"): "only what CreatePacket made or a packet event passes; the events get a read-only copy",
+    # 0.3.0 stub re-check: the core fact behind every remaining stub of Object/Item/Guild/Map and Creature.
+    ("Creature", "CanAggro"): "no core aggro predicate: eligibility is Creature::CanStartAttack(Unit const*, bool), "
+                              "which needs a target",
+    ("Creature", "CanWalk"): "the core has IsWalking()/SetWalk() and the CreatureChaseMovementType::CanWalk chase mode, "
+                             "not a walking-capability query",
+    ("Creature", "IsDamageEnoughForLootingAndReward"): "the core keeps Creature::m_PlayerDamageReq and the "
+                                                        "LowerPlayerDamageReq/ResetPlayerDamageReq helpers, but no "
+                                                        "loot/reward predicate",
+    ("Creature", "SetAggroEnabled"): "no aggro-enabled flag; Creature::SetReactState(REACT_PASSIVE) is the core's control",
+    ("Creature", "RemoveFromWorld"): "ordinary world creatures only: a creature owned by a player (a pet, guardian, "
+                                     "minion, totem or charm) is refused, its owner's pet lifecycle removes it",
+    ("Item", "GetRandomProperty"): "this core has no legacy random property id: items carry ItemRandomBonusListId "
+                                   "(Item::GetItemRandomBonusListId, m_randomBonusListId)",
+    ("Item", "GetRandomSuffix"): "this core has no legacy random suffix id: items carry ItemRandomBonusListId "
+                                 "(Item::GetItemRandomBonusListId, m_randomBonusListId)",
+    ("Item", "SetRandomProperty"): "this core has no legacy random property id: items carry ItemRandomBonusListId "
+                                   "(Item::SetItemRandomBonusList, m_randomBonusListId)",
+    ("Item", "SetRandomSuffix"): "this core has no legacy random suffix id: items carry ItemRandomBonusListId "
+                                 "(Item::SetItemRandomBonusList, m_randomBonusListId)",
+    ("Item", "SetOwner"): "the core keeps an item in its owner's inventory, update queue and database rows; rewriting "
+                          "only the owner guid would leave the item in the old owner's bag",
+    ("Item", "SaveToDB"): "Item::SaveToDB called without a CharacterDatabaseTransaction begins and commits its own "
+                          "synchronous transaction: the write would block the game thread",
+    ("Guild", "SetLeader"): "the pinned core changes a guild leader only through Guild::HandleSetNewGuildMaster, which "
+                            "needs the old leader's session and its client permission checks; there is no server-side "
+                            "setter (Guild::_SetLeader is private)",
+    ("Guild", "SetBankTabText"): "Classic 1.60 has no guild bank (no client window and GUILD 9/11 never fire), so the "
+                                 "core's Guild::SetBankTabText has no tab to name",
+    ("Map", "GetInstanceData"): "no generic instance data store to read (see the Map class note)",
+    ("Map", "SaveInstanceData"): "no generic instance data store to save (see the Map class note)",
 }
 GLOBAL_NOTES = {
     "PerformIngameSpawn": "save writes the spawn to the creature/gameobject table (eluna mode trusts its scripts)",
@@ -426,8 +461,15 @@ def tokens(text):
     return out
 
 
+# The core hooks the pinned core has: ForeverCore 0.1.40 (commit 909a69a07d) declares AllCreatureScript with the
+# add/remove pair and the combat notifications, AllGameObjectScript with add/remove and use, and the PlayerScript hooks
+# (gossip select with an ObjectGuid source, item use, command). C5-C14 exist nowhere.
+PINNED_CORE_HOOKS = frozenset({"AllCreature", "AllGameObject", "GossipSelect", "ItemUse", "PlayerCommand",
+                               "CreatureEvents", "GameObjectUse"})
+
+
 class Eval:
-    """Evaluates the C++ conditions of hookGapFor/classicStubFor on a core without the C1-C4 hooks."""
+    """Evaluates the C++ conditions of hookGapFor/classicStubFor on a core with the pinned core's hooks."""
 
     def __init__(self):
         self.conditional = False
@@ -437,7 +479,7 @@ class Eval:
 
     def hook(self, name):
         self.conditional = True
-        return False   # the pinned core has none of the C1-C4 hooks; C5-C12 exist nowhere
+        return name in PINNED_CORE_HOOKS
 
     def expr(self, toks):
         value, i = self._ternary(toks, 0)
@@ -536,7 +578,7 @@ class NoteEval(Eval):
 
     def env(self, name):
         if name in self.conds:
-            return self.hook(name) if self.conds[name] == "hook" else self.conds[name]
+            return self.hook(self.conds[name])   # the CoreHook enum name of the hasCoreHook binding
         if name == "event":
             return self.event
         if name == "kind":
@@ -674,7 +716,7 @@ class EventNotes:
             raise ParseError("hookGapFor() not found in EluCommon.cpp")
         self.conds = {}
         for m in re.finditer(r"bool\s+const\s+(\w+)\s*=\s*fl::hasCoreHook\(cfg,\s*fl::CoreHook::(\w+)\);", body):
-            self.conds[m.group(1)] = "hook"
+            self.conds[m.group(1)] = m.group(2)   # the local bool -> the CoreHook enum it reads
         # A non-hook bool (none today) would be a literal; refuse instead of guessing.
         for m in re.finditer(r"bool\s+const\s+(\w+)\s*=([^;]*);", body):
             if m.group(1) not in self.conds:
@@ -1048,10 +1090,10 @@ class Coverage:
             "the maintainers' API specification, sections 2-4 and 7). Regenerate with `tools/coverage/gen_coverage.py --write`; "
             "`tools/coverage/gen_coverage.py --check` fails when the engine registers a name this file does not list.",
             "",
-            "Status is computed for the pinned core **without** the C1-C4 core hooks: an event whose notification "
-            "needs a hook registers and logs `needs core hook Cn` once. `Requires` names that hook; a conditional hook "
-            "(`C1`/`C2`/`C3`) also has the interim ScriptName path the engine names in that line, an unconditional one "
-            "(C5-C14) has no path on this core.",
+            "Status is computed for the pinned core **with** the C1-C4 core hooks (ForeverCore 0.1.40, detection mask "
+            "127): those events fire globally, without the ScriptName interim path. An event whose notification still "
+            "needs a hook the core lacks registers and logs `needs core hook Cn` once; `Requires` names that hook, and "
+            "C5-C14 have no path on this core.",
             "",
             "Status legend: **implemented** = registered and works; **stub** = the call or the registration raises the "
             "documented error (`not available on Classic 1.60`, `not available on this core`, `needs core hook Cn`); "
@@ -1122,7 +1164,7 @@ class Coverage:
                 "`createClass` calls.",
                 "* Events: the `SpecRow` tables of `EluAlias.cpp`, joined to the families by `eluEventSpec`; the hook "
                 "note comes from `hookGapFor` and the Classic-era note from `classicStubFor` (`EluCommon.cpp`), "
-                "evaluated for a core without the C1-C4 hooks.",
+                "evaluated for the pinned core (ForeverCore 0.1.40: C1-C4 present, C5-C14 absent).",
                 "* Stub detection: the registered C++ function (or the single function it only forwards to) raises "
                 "`not available on Classic 1.60`, `needs core hook Cn` or `not available on this server`; a name "
                 "registered with `addCoreStubMethod` or raising `not available on this core` is a core stub.", ""]

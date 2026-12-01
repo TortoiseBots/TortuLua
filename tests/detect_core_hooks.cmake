@@ -1,7 +1,7 @@
-# Checks cmake/DetectCoreHooks.cmake on a ScriptMgr.h with the notify-only C1-C4 declarations of PRs Karrz1/TrinityCore
-# #375-#379 and on headers without them (the macros must be recomputed, not left over from a previous call). The match is
-# on class and method names only: renamed parameters, other spacing and another return type still count, a hook named
-# only in a comment or a non-virtual dispatcher of the same name does not.
+# Checks cmake/DetectCoreHooks.cmake on the ScriptMgr.h shapes of ForeverCore 0.1.40 (all of C1-C4) and ForeverCore
+# 0.1.39.1 (the PlayerScript hooks only), and on headers without them (the macros must be recomputed, not left over from
+# a previous call). The match is on class and method names only: renamed parameters, other spacing and another return
+# type still count, a hook named only in a comment or a non-virtual dispatcher of the same name does not.
 include(${SRC}/cmake/DetectCoreHooks.cmake)
 
 file(MAKE_DIRECTORY ${OUT})
@@ -123,6 +123,89 @@ class TC_GAME_API ScriptMgr
 { public: void OnCreatureAppear(Creature* creature); void OnCreatureLeaveCombat(Creature* creature); };")
 forever_lua_detect_core_hooks("${REAL}")
 expect_hooks("the pushed core branches" 1 1 1 1 0 0 0 99)
+
+# ForeverCore 0.1.40: AllCreatureScript and AllGameObjectScript with the protected constructor, the non-virtual
+# destructor and the multi-line comment blocks between the virtuals, plus the PlayerScript hooks and the non-virtual
+# ScriptMgr dispatchers. Every hook, mask 127.
+set(CORE0140 "${OUT}/core0140/ScriptMgr.h")
+file(WRITE ${CORE0140} "
+class TC_GAME_API AllCreatureScript : public ScriptObject
+{
+    protected:
+
+        explicit AllCreatureScript(char const* name) noexcept;
+
+    public:
+
+        ~AllCreatureScript();
+
+        // Called when a creature (pets included) is added to the world (map thread, maps update in parallel).
+        virtual void OnCreatureAddWorld(Creature* creature);
+
+        // Called when a creature has been removed from the world (map thread). IsInWorld() is already false.
+        // Do not despawn or delete the creature from this hook (the AI still holds it): defer by GUID.
+        virtual void OnCreatureRemoveWorld(Creature* creature);
+
+        // The hooks below only tell a script what happened (no ScriptName needed): a script cannot change the outcome.
+        // A handler must not kill, despawn or end combat synchronously (EndAllPvECombat's loop holds a reference).
+        virtual void OnCreatureEngage(Creature* creature, Unit* target);
+        virtual void OnCreatureLeaveCombat(Creature* creature);
+        virtual void OnCreatureJustDied(Creature* creature, Unit* killer);
+        virtual void OnCreatureAppear(Creature* creature);
+};
+class TC_GAME_API AllGameObjectScript : public ScriptObject
+{
+    protected:
+
+        explicit AllGameObjectScript(char const* name) noexcept;
+
+    public:
+
+        ~AllGameObjectScript();
+
+        // Called when a game object (a transport included, at every map crossing) is added to the world.
+        virtual void OnGameObjectAddWorld(GameObject* go);
+
+        // Called after the object left the world (its use may have removed it): do not touch the object.
+        virtual void OnGameObjectRemoveWorld(GameObject* go);
+
+        // Called after the AI's OnGossipHello, also for the default action (the use cannot be stopped).
+        virtual void OnGameObjectUse(GameObject* go, Player* player);
+};
+class TC_GAME_API PlayerScript : public ScriptObject
+{ public:
+    virtual void OnGossipSelect(Player* player, ObjectGuid source, uint32 menuId, uint32 listId, std::string const& code);
+    virtual bool OnItemUse(Player* player, Item* item, SpellCastTargets const& targets, ObjectGuid castId);
+    virtual bool OnCommand(Player* player, std::string_view command);
+};
+class TC_GAME_API ScriptMgr
+{ public:
+    void OnCreatureAddWorld(Creature* creature);
+    void OnCreatureRemoveWorld(Creature* creature);
+    void OnCreatureEngage(Creature* creature, Unit* target);
+    void OnCreatureLeaveCombat(Creature* creature);
+    void OnCreatureJustDied(Creature* creature, Unit* killer);
+    void OnCreatureAppear(Creature* creature);
+    void OnGameObjectAddWorld(GameObject* go);
+    void OnGameObjectRemoveWorld(GameObject* go);
+    void OnGameObjectUse(GameObject* go, Player* player); };")
+forever_lua_detect_core_hooks("${CORE0140}")
+expect_hooks("the 0.1.40 shape" 1 1 1 1 1 1 1 127)
+
+# ForeverCore 0.1.39.1: no AllCreatureScript / AllGameObjectScript, only the PlayerScript hooks. C3 and C4 stay on,
+# C1, C2 and their notifications do not: mask 28.
+set(CORE013901 "${OUT}/core013901/ScriptMgr.h")
+file(WRITE ${CORE013901} "
+class TC_GAME_API PlayerScript : public ScriptObject
+{ public:
+    virtual void OnGossipSelect(Player* player, ObjectGuid source, uint32 menuId, uint32 listId, std::string const& code);
+    virtual bool OnItemUse(Player* player, Item* item, SpellCastTargets const& targets, ObjectGuid castId);
+    virtual bool OnCommand(Player* player, std::string_view command);
+};
+class TC_GAME_API ScriptMgr
+{ public: bool OnItemUse(Player* player, Item* item, SpellCastTargets const& targets, ObjectGuid castId); };")
+forever_lua_detect_core_hooks("${CORE013901}")
+expect_hooks("the 0.1.39.1 shape" 0 0 0 0 1 1 1 28)
 
 # The first E6 draft's notification names (Evade/Reset) are not hooks of the real core: the notifications stay off.
 set(OLDNAMES "${OUT}/oldnames/ScriptMgr.h")

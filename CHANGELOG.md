@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+* **Native creature and game object events on ForeverCore 0.1.40:** the C1-C4 core hooks are detected on the pinned
+  core (detection mask 127), so creature `ADD`/`REMOVE`/`ENTER_COMBAT`/`LEAVE_COMBAT`/`DIED`/`SPAWN`, game object
+  `ADD`/`REMOVE`/`USE`, global item use, player gossip and player `COMMAND` fire without a template `ScriptName`.
+* **Scripted creatures and objects get the hook events:** only the module's own `forever_lua` and
+  `forever_lua_gameobject` AIs are skipped because they fire the same events themselves; a creature or game object with
+  any other `ScriptName` (a C++ boss, `npc_guard_generic`) now sends `ENTER_COMBAT`, `LEAVE_COMBAT`, `DIED`, `SPAWN`
+  and `USE` to Lua as well.
+* **Coverage for 0.1.40:** `docs/COVERAGE.md` is computed with C1-C4 present (C5-C14 still absent), and the event type
+  hints are regenerated from it.
+
+* **Eluna API coverage (0.3.0, part of #17):** `Creature` 87 -> 90 implemented, 0 -> 4 stubs, 7 -> 0 missing
+  (93% -> 96% implemented, 93% -> 100% resolvable). The seven documented Creature methods are implemented or honest
+  core stubs, and every remaining `Object`, `Item`, `Guild` and `Map` stub is re-checked against the pinned core with
+  its reason recorded in `docs/COVERAGE.md`.
+* **`Creature:RemoveFromWorld` safety guard:** a creature a player owns (a pet, guardian, minion, totem or charm) is
+  refused with an error; only an ordinary world creature is queued for removal, so the core's owner-aware `Pet::Remove`
+  keeps the pet saved and the stable and owner state updated.
+
 ## 0.2.0-beta
 
 Second beta release of TortuLua, expanding Eluna API coverage across object, world, spell, packet, and event families,

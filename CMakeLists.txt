@@ -23,9 +23,10 @@ else()
   endif()
 endif()
 
-# Which of the core hooks C1-C4 of the maintainers' API specification, section 6 this core tree has (PRs Karrz1/TrinityCore
-# #375-#379; C1/C2 are notify-only, the module never replaces an AI). The adapters in src/host compile only for a hook
-# that is really in ScriptMgr.h; the engine gets the same set at runtime and logs "needs core hook Cn" only for the missing ones.
+# Which of the core hooks C1-C4 of the maintainers' API specification, section 6 this core tree has (ForeverCore 0.1.40
+# declares all of them; 0.1.39.1 only C3/C4; C1/C2 are notify-only, the module never replaces an AI). The adapters in
+# src/host compile only for a hook that is really in ScriptMgr.h; the engine gets the same set at runtime and logs
+# "needs core hook Cn" only for the missing ones.
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/DetectCoreHooks.cmake)
 if(FOREVER_LUA_IN_CORE)
   forever_lua_detect_core_hooks("${CMAKE_SOURCE_DIR}/src/server/game/Scripting/ScriptMgr.h")

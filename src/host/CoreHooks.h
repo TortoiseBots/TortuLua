@@ -18,15 +18,15 @@
 
 namespace flh
 {
-// C1/C2 are notify-only: the module never replaces, wraps or owns a creature or game object AI. A creature that has a
-// ScriptName keeps its own AI untouched and gets its Lua events only through the ScriptName forever_lua path (the
-// engine's AI events); the combat notifications below skip it, so nothing fires twice and a C++ script's AI is never
-// hidden. ADD/REMOVE are not AI events and fire for every creature.
+// C1/C2 are notify-only: the module never replaces, wraps or owns a creature or game object AI. A creature with a
+// ScriptName keeps its own AI untouched, and the C1 notifications reach Lua for it too (the core calls the hooks for
+// every entry); only this module's own forever_lua AI is skipped, because it fires the same events itself. A C++ script's
+// AI is never hidden. ADD/REMOVE are not AI events and fire for every creature.
 
-// RegisterCommand claims a command before the core's permission checks when C4 is present (PR #379), so the engine's
-// own security check is the only one before the script runs. The effective level is max(1, minSecurity): E3 promised
-// that a minSecurity below 1 changes nothing because every core command slot needed the core's GM permission, and the
-// hook path keeps that promise.
+// RegisterCommand claims a command before the core's permission checks when C4 is present (ForeverCore 0.1.40), so the
+// engine's own security check is the only one before the script runs. The effective level is max(1, minSecurity): E3
+// promised that a minSecurity below 1 changes nothing because every core command slot needed the core's GM permission,
+// and the hook path keeps that promise.
 struct LuaCommandClaim
 {
     bool mine = false;      // the first word is a registered Lua command
@@ -40,6 +40,12 @@ struct LuaCommandClaim
 
 LuaCommandClaim claimLuaCommand(std::vector<fl::Engine::LuaCommand> const& commands, std::string_view command,
                                 int security);
+
+// True when the ScriptName belongs to this module's own AI: forever_lua for a creature, forever_lua_gameobject for a
+// game object. Those AIs already fire the notify-only events themselves (ENTER_COMBAT, LEAVE_COMBAT, DIED, SPAWN, USE),
+// so the core hook adapters skip them and nothing fires twice. Every other ScriptName (a C++ boss, npc_guard_generic)
+// keeps its AI and still gets the hook events. Names are compared exactly, case-sensitively, as ObjectMgr stores them.
+bool ownsNotifyEvents(std::string_view scriptName, bool gameObject);
 
 // Where in its map's life a creature/game object hook runs. EVERY hook event is queued, never run inside the hook (the core
 // forbids a synchronous kill, despawn or combat end there; OnCreatureLeaveCombat can run inside the combat-end loop): the
@@ -76,20 +82,21 @@ public:
     void gameObjectRemoved(Subject const& me, HookWhen when = {}) const;
 
     // C1 notifications (OnCreatureEngage/LeaveCombat/JustDied/Appear): docs ENTER_COMBAT (1), LEAVE_COMBAT (2), DIED (4)
-    // and SPAWN (5) for a creature WITHOUT a ScriptName (`scriptId` 0); a creature with one is skipped (its own AI is
-    // untouched and fires them through the ScriptName path). Notify only: a script's return value changes nothing.
+    // and SPAWN (5) for every creature entry, with or without a ScriptName: the core adapters skip only this module's own
+    // forever_lua AI, which fires them itself (flh::ownsNotifyEvents). Notify only: a script's return value changes
+    // nothing.
     // LeaveCombat fires on EVERY combat end of a living creature in the world (an evade, a scripted end, a pet or
     // guardian whose combat ends, a charm ending), not only on an evade; it can arrive without a matching Engage after a
     // respawn. JustDied may run with the creature already out of the world (its AI despawned it). Appear is for a living
     // creature on spawn or respawn only (not a corpse, not on every AI reset): the docs RESET (23) has no hook and stays
     // a ScriptName event.
-    void creatureEngaged(Subject const& me, uint32_t scriptId, fl::EventValue target, HookWhen when = {}) const;
-    void creatureLeftCombat(Subject const& me, uint32_t scriptId, HookWhen when = {}) const;
-    void creatureDied(Subject const& me, uint32_t scriptId, fl::EventValue killer, HookWhen when = {}) const;
-    void creatureAppeared(Subject const& me, uint32_t scriptId, HookWhen when = {}) const;
-    // C2 use (OnGameObjectUse): docs USE (14), (event, gameobject, player), for a game object without a ScriptName;
-    // notify only, the default action still runs (a script cannot stop the use from here).
-    void gameObjectUsed(Subject const& me, uint32_t scriptId, fl::EventValue player, HookWhen when = {}) const;
+    void creatureEngaged(Subject const& me, fl::EventValue target, HookWhen when = {}) const;
+    void creatureLeftCombat(Subject const& me, HookWhen when = {}) const;
+    void creatureDied(Subject const& me, fl::EventValue killer, HookWhen when = {}) const;
+    void creatureAppeared(Subject const& me, HookWhen when = {}) const;
+    // C2 use (OnGameObjectUse): docs USE (14), (event, gameobject, player), for every game object except this module's
+    // own forever_lua_gameobject AI; notify only, the default action still runs (a script cannot stop the use from here).
+    void gameObjectUsed(Subject const& me, fl::EventValue player, HookWhen when = {}) const;
 
     // PLAYER_EVENT 28 (map change, also fired on a login): the core calls OnMapChanged inside Map::AddPlayerToMap, before a
     // logging-in player is in the core's player table, so no lookup of the GUID works yet (a handler's GetName raised
@@ -98,7 +105,8 @@ public:
     // event: it needs no C1-C4 hook, only the Eluna mode.
     void playerMapChanged(fl::HandleData const& player, HookWhen when = {}) const;
 
-    // C3: a gossip select whose source is a player or an item (PR #377). The core has no handler for either source.
+    // C3: a gossip select whose source is a player or an item (ForeverCore 0.1.40). The core has no handler for either
+    // source.
     // A player menu is keyed by its menu id, an item menu by the item entry; the object argument is the source.
     fl::EventResult playerGossipSelect(std::optional<MapKey> scope, uint32_t menuId, fl::EventValue player,
                                        fl::EventValue object, uint32_t sender, uint32_t intid,
@@ -110,7 +118,8 @@ public:
     // C4: docs on_command (event, player, command); true = a handler returned false and the core must stop.
     bool playerCommand(std::optional<MapKey> scope, fl::EventValue player, std::string const& command) const;
 
-    // C3: PlayerScript::OnItemUse for every item (PR #378): the item USE event and the item gossip HELLO, docs order.
+    // C3: PlayerScript::OnItemUse for every item (ForeverCore 0.1.40): the item USE event and the item gossip HELLO,
+    // docs order.
     // True = stop the item use (the core then runs neither the ItemScript nor the item's spell).
     bool itemUse(std::optional<MapKey> scope, uint32_t entry, fl::EventValue player, fl::EventValue item,
                  fl::EventValue target) const;
