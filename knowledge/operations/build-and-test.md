@@ -30,7 +30,7 @@ kernels where ASLR makes TSan abort at startup, prefix the run with `setarch -R`
 # Tests
 
 - **Unit suite (`tests/`):** Catch2 v3 tests, `catch (...)` grep check, plus fake-world scripts under `tests/lua/*.lua` and `tests/eluna/*.lua`.
-- **Live selftests:** `scripts/selftest/selftest.lua` (test mode), `scripts/selftest/eluna_selftest.lua` (Eluna mode), and `scripts/selftest/bot_spread_on_low_hp.lua` (Bot API B2).
+- **Live selftests:** `scripts/selftest/selftest.lua` (test mode), `scripts/selftest/eluna_selftest.lua` (Eluna mode), `scripts/selftest/bot_spread_on_low_hp.lua` (Bot API B2), and the per-row scripts `r4_gossip.lua`, `r5_packets_bg.lua`, `r6_item_use.lua` and `r8_bot_api.lua`; see `scripts/selftest/README.md` for the setup and the expected log lines.
 
 # Coverage and Editor Type Hints
 
