@@ -122,7 +122,7 @@ public:
     void reportDrops(MapKey key, uint64_t nowMs, uint64_t minIntervalMs) const;
 
     // ---- player, item gossip select and command (E6, core hooks C3/C4) ----
-    // The core's PlayerScript::OnGossipSelect for a player or item menu source (PR #377). docs: SELECT
+    // The core's PlayerScript::OnGossipSelect for a player or item menu source (ForeverCore 0.1.40). docs: SELECT
     // (event, player, object, sender, intid, code, menu_id); a player menu is keyed by its menu id.
     fl::EventResult playerGossipSelect(std::optional<MapKey> scope, uint32_t menuId, fl::EventValue player,
                                        fl::EventValue object, uint32_t sender, uint32_t intid,

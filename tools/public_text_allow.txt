@@ -4,3 +4,8 @@
 # reported line of that exact repository-relative path. Commit messages cannot
 # be allow-listed. Lines starting with '#' are comments. This file itself is not
 # scanned. Prefer fixing the text over adding an entry.
+#
+# The previous core version reads like an IPv4 address. It names ForeverCore 0.1.39.1, a release, not a host.
+CMakeLists.txt:0.1.39.1
+knowledge/modes/eluna-mode.md:0.1.39.1
+tests/detect_core_hooks.cmake:0.1.39.1
