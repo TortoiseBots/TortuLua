@@ -461,8 +461,15 @@ def tokens(text):
     return out
 
 
+# The core hooks the pinned core has: ForeverCore 0.1.40 (commit 909a69a07d) declares AllCreatureScript with the
+# add/remove pair and the combat notifications, AllGameObjectScript with add/remove and use, and the PlayerScript hooks
+# (gossip select with an ObjectGuid source, item use, command). C5-C14 exist nowhere.
+PINNED_CORE_HOOKS = frozenset({"AllCreature", "AllGameObject", "GossipSelect", "ItemUse", "PlayerCommand",
+                               "CreatureEvents", "GameObjectUse"})
+
+
 class Eval:
-    """Evaluates the C++ conditions of hookGapFor/classicStubFor on a core without the C1-C4 hooks."""
+    """Evaluates the C++ conditions of hookGapFor/classicStubFor on a core with the pinned core's hooks."""
 
     def __init__(self):
         self.conditional = False
@@ -472,7 +479,7 @@ class Eval:
 
     def hook(self, name):
         self.conditional = True
-        return False   # the pinned core has none of the C1-C4 hooks; C5-C12 exist nowhere
+        return name in PINNED_CORE_HOOKS
 
     def expr(self, toks):
         value, i = self._ternary(toks, 0)
@@ -571,7 +578,7 @@ class NoteEval(Eval):
 
     def env(self, name):
         if name in self.conds:
-            return self.hook(name) if self.conds[name] == "hook" else self.conds[name]
+            return self.hook(self.conds[name])   # the CoreHook enum name of the hasCoreHook binding
         if name == "event":
             return self.event
         if name == "kind":
@@ -709,7 +716,7 @@ class EventNotes:
             raise ParseError("hookGapFor() not found in EluCommon.cpp")
         self.conds = {}
         for m in re.finditer(r"bool\s+const\s+(\w+)\s*=\s*fl::hasCoreHook\(cfg,\s*fl::CoreHook::(\w+)\);", body):
-            self.conds[m.group(1)] = "hook"
+            self.conds[m.group(1)] = m.group(2)   # the local bool -> the CoreHook enum it reads
         # A non-hook bool (none today) would be a literal; refuse instead of guessing.
         for m in re.finditer(r"bool\s+const\s+(\w+)\s*=([^;]*);", body):
             if m.group(1) not in self.conds:
@@ -1083,10 +1090,10 @@ class Coverage:
             "the maintainers' API specification, sections 2-4 and 7). Regenerate with `tools/coverage/gen_coverage.py --write`; "
             "`tools/coverage/gen_coverage.py --check` fails when the engine registers a name this file does not list.",
             "",
-            "Status is computed for the pinned core **without** the C1-C4 core hooks: an event whose notification "
-            "needs a hook registers and logs `needs core hook Cn` once. `Requires` names that hook; a conditional hook "
-            "(`C1`/`C2`/`C3`) also has the interim ScriptName path the engine names in that line, an unconditional one "
-            "(C5-C14) has no path on this core.",
+            "Status is computed for the pinned core **with** the C1-C4 core hooks (ForeverCore 0.1.40, detection mask "
+            "127): those events fire globally, without the ScriptName interim path. An event whose notification still "
+            "needs a hook the core lacks registers and logs `needs core hook Cn` once; `Requires` names that hook, and "
+            "C5-C14 have no path on this core.",
             "",
             "Status legend: **implemented** = registered and works; **stub** = the call or the registration raises the "
             "documented error (`not available on Classic 1.60`, `not available on this core`, `needs core hook Cn`); "
@@ -1157,7 +1164,7 @@ class Coverage:
                 "`createClass` calls.",
                 "* Events: the `SpecRow` tables of `EluAlias.cpp`, joined to the families by `eluEventSpec`; the hook "
                 "note comes from `hookGapFor` and the Classic-era note from `classicStubFor` (`EluCommon.cpp`), "
-                "evaluated for a core without the C1-C4 hooks.",
+                "evaluated for the pinned core (ForeverCore 0.1.40: C1-C4 present, C5-C14 absent).",
                 "* Stub detection: the registered C++ function (or the single function it only forwards to) raises "
                 "`not available on Classic 1.60`, `needs core hook Cn` or `not available on this server`; a name "
                 "registered with `addCoreStubMethod` or raising `not available on this core` is a core stub.", ""]

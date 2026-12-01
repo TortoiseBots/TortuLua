@@ -79,7 +79,7 @@ enum class EngineMode
     Eluna    // the Eluna-compatible API (E0/E1): classes over the handles, Register* events, raw SQL
 };
 
-// Core hooks of the maintainers' API specification, section 6 that this core tree has (PRs Karrz1/TrinityCore #375-#379). The
+// Core hooks of the maintainers' API specification, section 6 that the pinned core (ForeverCore 0.1.40) has. The
 // values are the bits cmake/DetectCoreHooks.cmake writes into FL_CORE_HOOK_MASK; the host copies the mask into Config.
 // The engine uses it only for its "needs core hook Cn" lines: the adapters themselves are compiled in or out.
 enum class CoreHook : unsigned
@@ -89,7 +89,7 @@ enum class CoreHook : unsigned
     GossipSelect = 1u << 2,     // C3: PlayerScript::OnGossipSelect for player and item sources
     ItemUse = 1u << 3,          // C3: PlayerScript::OnItemUse for every item
     PlayerCommand = 1u << 4,    // C4: PlayerScript::OnCommand before the core's permission checks
-    CreatureEvents = 1u << 5,   // C1: OnCreatureEngage/LeaveCombat/JustDied/Appear, for creatures without a ScriptName (notify only)
+    CreatureEvents = 1u << 5,   // C1: OnCreatureEngage/LeaveCombat/JustDied/Appear for every creature (notify only)
     GameObjectUse = 1u << 6     // C2: AllGameObjectScript::OnGameObjectUse (notify only)
 };
 

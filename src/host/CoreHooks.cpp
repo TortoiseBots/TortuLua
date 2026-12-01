@@ -55,6 +55,11 @@ LuaCommandClaim claimLuaCommand(std::vector<fl::Engine::LuaCommand> const& comma
     return out;
 }
 
+bool ownsNotifyEvents(std::string_view scriptName, bool gameObject)
+{
+    return scriptName == (gameObject ? "forever_lua_gameobject" : "forever_lua");
+}
+
 // The subject as the hook saw it: its handle stamped with the hook-time map (HookWhen::map).
 static Subject stamp(Subject s, HookWhen const& when)
 {
@@ -163,42 +168,42 @@ void HookDispatch::gameObjectRemoved(Subject const& meIn, HookWhen when) const
         serverEvent(when, me, 32, true);   // on_world_delete_gameobject
 }
 
-void HookDispatch::creatureEngaged(Subject const& meIn, uint32_t scriptId, EventValue target, HookWhen when) const
+void HookDispatch::creatureEngaged(Subject const& meIn, EventValue target, HookWhen when) const
 {
     Subject const me = stamp(meIn, when);
-    if (scriptId != 0 || !has(fl::CoreHook::CreatureEvents) || !_router.listening(EluKind::Creature, me, 1))
+    if (!has(fl::CoreHook::CreatureEvents) || !_router.listening(EluKind::Creature, me, 1))
         return;
     object(when, EluKind::Creature, me, 1, {EventValue(me.handle), std::move(target)});
 }
 
-void HookDispatch::creatureLeftCombat(Subject const& meIn, uint32_t scriptId, HookWhen when) const
+void HookDispatch::creatureLeftCombat(Subject const& meIn, HookWhen when) const
 {
     Subject const me = stamp(meIn, when);
-    if (scriptId != 0 || !has(fl::CoreHook::CreatureEvents) || !_router.listening(EluKind::Creature, me, 2))
+    if (!has(fl::CoreHook::CreatureEvents) || !_router.listening(EluKind::Creature, me, 2))
         return;
     object(when, EluKind::Creature, me, 2, {EventValue(me.handle)});
 }
 
-void HookDispatch::creatureDied(Subject const& meIn, uint32_t scriptId, EventValue killer, HookWhen when) const
+void HookDispatch::creatureDied(Subject const& meIn, EventValue killer, HookWhen when) const
 {
     Subject const me = stamp(meIn, when);
-    if (scriptId != 0 || !has(fl::CoreHook::CreatureEvents) || !_router.listening(EluKind::Creature, me, 4))
+    if (!has(fl::CoreHook::CreatureEvents) || !_router.listening(EluKind::Creature, me, 4))
         return;
     object(when, EluKind::Creature, me, 4, {EventValue(me.handle), std::move(killer)});
 }
 
-void HookDispatch::creatureAppeared(Subject const& meIn, uint32_t scriptId, HookWhen when) const
+void HookDispatch::creatureAppeared(Subject const& meIn, HookWhen when) const
 {
     Subject const me = stamp(meIn, when);
-    if (scriptId != 0 || !has(fl::CoreHook::CreatureEvents) || !_router.listening(EluKind::Creature, me, 5))
+    if (!has(fl::CoreHook::CreatureEvents) || !_router.listening(EluKind::Creature, me, 5))
         return;
     object(when, EluKind::Creature, me, 5, {EventValue(me.handle)});
 }
 
-void HookDispatch::gameObjectUsed(Subject const& meIn, uint32_t scriptId, EventValue player, HookWhen when) const
+void HookDispatch::gameObjectUsed(Subject const& meIn, EventValue player, HookWhen when) const
 {
     Subject const me = stamp(meIn, when);
-    if (scriptId != 0 || !has(fl::CoreHook::GameObjectUse) || !_router.listening(EluKind::GameObject, me, 14))
+    if (!has(fl::CoreHook::GameObjectUse) || !_router.listening(EluKind::GameObject, me, 14))
         return;
     object(when, EluKind::GameObject, me, 14, {EventValue(me.handle), std::move(player)});
 }

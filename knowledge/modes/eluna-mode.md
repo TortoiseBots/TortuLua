@@ -27,8 +27,10 @@ Check `docs/COVERAGE.md` for the exact per-symbol compatibility matrix.
 
 # Core Hooks vs ScriptName Binding
 
-Events lacking a core hook register and log `event <family> <NAME> needs core hook Cn` once (C1-C14). When C1-C4 core hooks are present (`Karrz1/TrinityCore` PRs #375-#379, auto-detected by CMake), creature/gameobject `ADD`/`REMOVE`, creature combat/death/reset (without a `ScriptName`), gameobject `USE`, global item use, and player-command events fire globally without wrapping any C++ AI.
+Events lacking a core hook register and log `event <family> <NAME> needs core hook Cn` once (C1-C14). ForeverCore 0.1.40 declares C1-C4 (auto-detected by CMake: detection mask 127); ForeverCore 0.1.39.1 has only C3/C4 (mask 28). On 0.1.40 creature `ADD`/`REMOVE`, creature `ENTER_COMBAT`/`LEAVE_COMBAT`/`DIED`/`SPAWN`, gameobject `ADD`/`REMOVE`/`USE`, global item use and player-command events fire for every entry, without wrapping or replacing any C++ AI. A creature or gameobject with a C++ `ScriptName` (a boss, `npc_guard_generic`) gets these events too; only the module's own `forever_lua` and `forever_lua_gameobject` entries are skipped, because those AIs fire the same events themselves, so nothing fires twice.
 
-Other creature/gameobject/item events (or cores without the hooks) use template `ScriptName = 'forever_lua'`, `'forever_lua_gameobject'`, or `'forever_lua_item'`.
+The remaining AI-only events (creature `RESET` (23), `TARGET_DIED`, waypoints, damage, summons; gameobject `AIUPDATE`/`SPAWN`/`QUEST_*`; item quest/expire/remove) still need the template `ScriptName = 'forever_lua'`, `'forever_lua_gameobject'` or `'forever_lua_item'`.
+
+Shutdown on 0.1.40: the core logs players out before `OnShutdown`, so player `LOGOUT` handlers run during shutdown, and server `SHUTDOWN` (15) sees no players.
 
 Related: [Limits and Core Gaps](../architecture/limits.md), [Bot API](bot-api.md), [Build and Test](../operations/build-and-test.md).

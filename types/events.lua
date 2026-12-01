@@ -38,9 +38,7 @@ ServerEvents = {
     AUCTION_SUCCESSFUL = 28,
     AUCTION_EXPIRE = 29,
     ADDON_ON_MESSAGE = 30,
-    ---needs core hook C1; the engine names its interim ScriptName path
     DELETE_CREATURE = 31,
-    ---needs core hook C2; the engine names its interim ScriptName path
     DELETE_GAMEOBJECT = 32,
     LUA_STATE_OPEN = 33,
     ---@deprecated needs core hook C7
@@ -108,7 +106,6 @@ PlayerEvents = {
     ENVIRONMENTAL_DEATH = 40,
     ---@deprecated needs core hook C5
     TRADE_ACCEPT = 41,
-    ---@deprecated needs core hook C4
     COMMAND = 42,
     ---@deprecated needs core hook C5
     SKILL_CHANGE = 43,
@@ -131,15 +128,11 @@ PlayerEvents = {
 
 ---@enum CreatureEvents
 CreatureEvents = {
-    ---needs core hook C1; the engine names its interim ScriptName path
     ENTER_COMBAT = 1,
-    ---needs core hook C1; the engine names its interim ScriptName path
     LEAVE_COMBAT = 2,
     ---fires only for creatures whose ScriptName is forever_lua
     TARGET_DIED = 3,
-    ---needs core hook C1; the engine names its interim ScriptName path
     DIED = 4,
-    ---needs core hook C1; the engine names its interim ScriptName path
     SPAWN = 5,
     ---fires only for creatures whose ScriptName is forever_lua
     REACH_WP = 6,
@@ -183,9 +176,7 @@ CreatureEvents = {
     QUEST_REWARD = 34,
     ---fires only for creatures whose ScriptName is forever_lua
     DIALOG_STATUS = 35,
-    ---needs core hook C1; the engine names its interim ScriptName path
     ADD = 36,
-    ---needs core hook C1; the engine names its interim ScriptName path
     REMOVE = 37,
 }
 
@@ -211,11 +202,8 @@ GameObjectEvents = {
     LOOT_STATE_CHANGE = 9,
     ---fires only for game objects whose ScriptName is forever_lua_gameobject
     GO_STATE_CHANGED = 10,
-    ---needs core hook C2; the engine names its interim ScriptName path
     ADD = 12,
-    ---needs core hook C2; the engine names its interim ScriptName path
     REMOVE = 13,
-    ---needs core hook C2; the engine names its interim ScriptName path
     USE = 14,
 }
 
@@ -223,7 +211,6 @@ GameObjectEvents = {
 ItemEvents = {
     ---@deprecated needs core hook C9
     DUMMY_EFFECT = 1,
-    ---needs core hook C3; the engine names its interim ScriptName path
     USE = 2,
     ---fires for items whose ScriptName is forever_lua_item
     QUEST_ACCEPT = 3,
@@ -243,7 +230,6 @@ ItemEvents = {
 PlayerGossipEvents = {
     ---the documentation says HELLO is not applicable to player gossip; the engine registers it
     HELLO = 1,
-    ---needs core hook C3; the engine names its interim ScriptName path
     SELECT = 2,
 }
 
@@ -261,9 +247,7 @@ GameObjectGossipEvents = {
 
 ---@enum ItemGossipEvents
 ItemGossipEvents = {
-    ---needs core hook C3; the engine names its interim ScriptName path
     HELLO = 1,
-    ---needs core hook C3; the engine names its interim ScriptName path
     SELECT = 2,
 }
 
