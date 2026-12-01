@@ -370,6 +370,10 @@ bool EluRouter::runQueued(MapKey key, DeferredEvent& ev) const
         }
     }
     runDeferred(*this, key, ev);
+    // The events of the same core callback: no second liveness check (the object may have been despawned by the handler
+    // above; the later events still fire, with a handle that then no longer resolves).
+    for (DeferredEvent& part : ev.extra)
+        runDeferred(*this, key, part);
     return true;
 }
 
@@ -388,11 +392,18 @@ size_t EluRouter::replayCreation(MapKey key) const
 
 void EluRouter::queueHook(bool creating, MapKey key, uint64_t nowMs, EluKind kind, uint32_t entry, uint32_t event,
                           std::vector<EventValue> args, std::optional<fl::HandleData> subject, bool needsObject,
-                          bool followPlayer) const
+                          bool followPlayer, std::vector<DeferredEvent> extra) const
 {
     DeferredEvent ev = deferred(kind, entry, event, std::move(args), std::move(subject));
     ev.needsObject = needsObject;
     ev.followPlayer = followPlayer;
+    for (DeferredEvent& part : extra)
+    {
+        part.subject = ev.subject;   // the same handle (and unique-creature routing) as the event that carries the group
+        part.needsObject = needsObject;
+        part.followPlayer = false;
+    }
+    ev.extra = std::move(extra);
     if (creating)
     {
         if (!creationQueue().deferCreation(key, std::move(ev), nowMs))   // under the core's map lock: no Lua

@@ -42,6 +42,11 @@ struct DeferredEvent
     // A player event (subject kind Player): when the player is on another map at the drain, true follows it to that map's
     // queue (a map change), false drops the event (an event about THIS map: MAP_PLAYER_ENTER).
     bool followPlayer = false;
+    // Further events of the SAME core callback (C11: Map create, Instance create and the object ADD of one add). They run
+    // right after this event with the one liveness check that this event's `needsObject` made, so a handler of one cannot
+    // suppress the others by despawning the object. Each carries the same subject; an object that is gone by then still
+    // reaches the later handlers as a handle that no longer resolves (their methods raise "no longer exists").
+    std::vector<DeferredEvent> extra;
 };
 
 class CreationQueue

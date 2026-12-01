@@ -131,9 +131,10 @@ private:
     bool has(fl::CoreHook hook) const;
     void object(HookWhen when, fl::EluKind kind, Subject const& me, uint32_t event, std::vector<fl::EventValue> args,
                 bool gone = false) const;
-    // C11 (ForeverCore 0.1.40): a creature (docs 5) or game object (docs 6) added to an instance map fires the Map family
-    // (every instance of the map) and the Instance family (this instance only), queued like every other hook event.
-    void instanceCreated(HookWhen when, Subject const& me, uint32_t event) const;
+    // One creature/game object add, queued as ONE notification: C11's Map create and Instance create (when the hook-time
+    // map is an instance) plus the object's own ADD. The drain checks the object once, so one handler cannot suppress the
+    // others by despawning it.
+    void objectAdded(HookWhen when, Subject const& me, fl::EluKind kind, uint32_t addEvent, uint32_t createEvent) const;
     void serverEvent(HookWhen when, Subject const& me, uint32_t event, bool gone) const;
     EluRouter _router;
     EngineFn _engine;

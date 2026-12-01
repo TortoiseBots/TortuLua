@@ -800,8 +800,8 @@ TEST_CASE("C11: an instance create fires the map and instance handlers once; a w
     rig.dispatch.creatureAdded(subject(c, 77), instanced);
     rig.dispatch.gameObjectAdded(subject(go, 88), instanced);
     CHECK(rig.ok("return #log") == "0");
-    CHECK(flh::hookQueue().size() == 4);   // map + instance, once each, for the creature and the game object
-    CHECK(rig.drain(key) == 4);
+    CHECK(flh::hookQueue().size() == 2);   // one notification per add: map + instance (+ ADD) of each object
+    CHECK(rig.drain(key) == 2);
     CHECK(rig.ok("return table.concat(log, ',')") ==
           "map5:nil:30:5:1,inst5:5:1,map6:2,inst6:2");
     CHECK(flh::hookQueue().size() == 0);
@@ -818,10 +818,39 @@ TEST_CASE("C11: an instance create fires the map and instance handlers once; a w
     flh::HookWhen const creating{true, 30, key, true};
     rig.dispatch.creatureAdded(subject(c, 77), creating);
     CHECK(rig.ok("return #log") == "0");
-    CHECK(flh::creationQueue().size() == 2);
+    CHECK(flh::creationQueue().size() == 1);
     flh::EluRouter router([&rig](fl::EluKind, std::optional<flh::MapKey>) { return unowned(rig.e()); });
-    CHECK(router.replayCreation(key) == 2);
+    CHECK(router.replayCreation(key) == 1);
     CHECK(rig.ok("return #log") == "2");
+}
+
+TEST_CASE("C11: one callback of an add despawning the object does not suppress the other create or the ADD")
+{
+    HooksRig rig(kAllHooks);
+    rig.host.instancedMaps.insert(30);
+    fl::HandleData c = FakeHost::creature(1, 30, 5, 77);
+    rig.host.add(c, fl::ObjectInfo());
+    rig.ok("log = {}\n"
+           "RegisterMapEvent(30, 5, function(ev, data, m, cr) log[#log+1] = 'map' cr:RemoveFromWorld() end)\n"
+           "RegisterInstanceEvent(5, 5, function(ev, data, m, cr) log[#log+1] = 'inst' end)\n"
+           "RegisterCreatureEvent(77, 36, function(ev, cr) log[#log+1] = 'add' end)");
+    bool removed = false;
+    rig.host.onGameCall = [&](fl::HandleData const& self, std::string const& op, std::vector<fl::EventValue> const&,
+                              std::vector<fl::EventValue>&) {
+        if (op == "creature.removeFromWorld" && self.guid.lo == c.guid.lo && self.guid.hi == c.guid.hi)
+        {
+            rig.host.remove(c);
+            removed = true;
+            return true;   // the simulated core removal; the next parts still get their single liveness check's result
+        }
+        return false;
+    };
+    flh::MapKey const key{30, 5};
+    rig.dispatch.creatureAdded(subject(c, 77), flh::HookWhen{false, 10, key, true});
+    CHECK(flh::hookQueue().size() == 1);   // one notification for the whole add
+    CHECK(rig.drain(key) == 1);
+    CHECK(removed);
+    CHECK(rig.ok("return table.concat(log, ',')") == "map,inst,add");
 }
 
 TEST_CASE("C11: RegisterInstanceEvent and an instance map's create registrations need the C1/C2 hooks")
