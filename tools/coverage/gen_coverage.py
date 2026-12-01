@@ -188,8 +188,10 @@ GLOBAL_NOTES = {
                    "(required to match spawns off map 0)",
     "RegisterSpellEvent": "accepts spell event registrations as honest stubs (all 23 events need core hook C14)",
     "RegisterInstanceEvent": "works for CREATURE_CREATE (5) and GAMEOBJECT_CREATE (6) when the core has the C1/C2 "
-                             "hooks (0.1.40); every other event still needs core hook C11. The core reuses a freed "
-                             "instance id, so a handler should check map:GetMapId() before acting on another run",
+                             "hooks (0.1.40); every other event still needs core hook C11. An instance id is the core's "
+                             "runtime id and is reused, including by a later run of the same dungeon, so a handler that "
+                             "keeps per-run state re-registers for each run and clears it (ClearInstanceEvents) when "
+                             "the run ends",
 }
 
 STUB_MARKERS = [

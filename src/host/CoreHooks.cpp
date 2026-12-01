@@ -143,13 +143,17 @@ void HookDispatch::objectAdded(HookWhen when, Subject const& me, EluKind kind, u
             parts.push_back(queuedPart(EluKind::Instance, key.instance, createEvent, std::move(args)));
     }
     if (_router.listening(kind, me, addEvent))
-        parts.push_back(queuedPart(kind, me.entry, addEvent, {EventValue(me.handle)}));
+    {
+        DeferredEvent add = queuedPart(kind, me.entry, addEvent, {EventValue(me.handle)});
+        add.needsObject = true;
+        parts.push_back(std::move(add));
+    }
     if (parts.empty())
         return;
     DeferredEvent main = std::move(parts.front());
     parts.erase(parts.begin());
     _router.queueHook(when.creating, key, when.nowMs, main.kind, main.entry, main.event, std::move(main.args), me.handle,
-                      true, false, std::move(parts));
+                      main.needsObject, false, std::move(parts));
 }
 
 // A server event about this subject (on_world_delete_*): the world state, in the subject's map scope; queued the same way.

@@ -377,7 +377,7 @@ function RegisterGroupEvent(event, arg2, arg3) end
 ---@return any
 function RegisterGuildEvent(event, arg2, arg3) end
 
----works for CREATURE_CREATE (5) and GAMEOBJECT_CREATE (6) when the core has the C1/C2 hooks (0.1.40); every other event still needs core hook C11. The core reuses a freed instance id, so a handler should check map:GetMapId() before acting on another run
+---works for CREATURE_CREATE (5) and GAMEOBJECT_CREATE (6) when the core has the C1/C2 hooks (0.1.40); every other event still needs core hook C11. An instance id is the core's runtime id and is reused, including by a later run of the same dungeon, so a handler that keeps per-run state re-registers for each run and clears it (ClearInstanceEvents) when the run ends
 ---@param instance_id any
 ---@param event any
 ---@param arg3 any

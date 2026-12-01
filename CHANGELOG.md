@@ -9,8 +9,9 @@
   (5/6) of the Map and Instance families work for dungeon and raid maps when the core has the C1/C2 add-world hooks
   (0.1.40). The hooks queue a GUID and the map update (dungeon maps: the world update) runs the handler outside the
   core's hook stack. Registering a create event for a world map raises, and an instance id is the core's runtime id
-  (the core reuses freed ids, so a handler that must act on one run checks `map:GetMapId()`). `LOAD`,
-  `CHECK_ENCOUNTER` and an instance map's `INITIALIZE`/`UPDATE`/`PLAYER_ENTER` still need core hook C11.
+  (the core reuses freed ids, including for a later run of the same dungeon, so a handler that keeps per-run state
+  re-registers each run and clears it with `ClearInstanceEvents`). `LOAD`, `CHECK_ENCOUNTER` and an instance map's
+  `INITIALIZE`/`UPDATE`/`PLAYER_ENTER` still need core hook C11.
 * **Native creature and game object events on ForeverCore 0.1.40:** the C1-C4 core hooks are detected on the pinned
   core (detection mask 127), so creature `ADD`/`REMOVE`/`ENTER_COMBAT`/`LEAVE_COMBAT`/`DIED`/`SPAWN`, game object
   `ADD`/`REMOVE`/`USE`, global item use, player gossip and player `COMMAND` fire without a template `ScriptName`.

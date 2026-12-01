@@ -141,7 +141,7 @@ Test-mode only: 19 names in 8 toolkit tables (`Event`, `Timer`, `Cmd`, `World`, 
 | `RegisterGameObjectGossipEvent` | implemented |  |
 | `RegisterGroupEvent` | implemented |  |
 | `RegisterGuildEvent` | implemented |  |
-| `RegisterInstanceEvent` | implemented | works for CREATURE_CREATE (5) and GAMEOBJECT_CREATE (6) when the core has the C1/C2 hooks (0.1.40); every other event still needs core hook C11. The core reuses a freed instance id, so a handler should check map:GetMapId() before acting on another run |
+| `RegisterInstanceEvent` | implemented | works for CREATURE_CREATE (5) and GAMEOBJECT_CREATE (6) when the core has the C1/C2 hooks (0.1.40); every other event still needs core hook C11. An instance id is the core's runtime id and is reused, including by a later run of the same dungeon, so a handler that keeps per-run state re-registers for each run and clears it (ClearInstanceEvents) when the run ends |
 | `RegisterItemEvent` | implemented |  |
 | `RegisterItemGossipEvent` | implemented |  |
 | `RegisterMapEvent` | implemented |  |

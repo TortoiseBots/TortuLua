@@ -853,6 +853,26 @@ TEST_CASE("C11: one callback of an add despawning the object does not suppress t
     CHECK(rig.ok("return table.concat(log, ',')") == "map,inst,add");
 }
 
+TEST_CASE("C11: an object removed before the drain still delivers the create events, never the ADD")
+{
+    HooksRig rig(kAllHooks);
+    rig.host.instancedMaps.insert(30);
+    fl::HandleData c = FakeHost::creature(2, 30, 5, 77);
+    rig.host.add(c, fl::ObjectInfo());
+    rig.ok("log = {}\n"
+           "RegisterMapEvent(30, 5, function(ev, data, m, cr) log[#log+1] = 'map' end)\n"
+           "RegisterInstanceEvent(5, 5, function(ev, data, m, cr) log[#log+1] = 'inst' end)\n"
+           "RegisterCreatureEvent(77, 36, function(ev, cr) log[#log+1] = 'add' end)");
+    flh::MapKey const key{30, 5};
+    rig.dispatch.creatureAdded(subject(c, 77), flh::HookWhen{false, 10, key, true});
+    // The creature is gone before the map's update: the core's create callback was synchronous, so it still fires; the
+    // ADD part is dropped like every other event about an object that no longer resolves.
+    rig.host.remove(c);
+    CHECK(rig.drain(key) == 1);
+    CHECK(rig.ok("return table.concat(log, ',')") == "map,inst");
+}
+
+
 TEST_CASE("C11: RegisterInstanceEvent and an instance map's create registrations need the C1/C2 hooks")
 {
     // No C1/C2: the registration raises the C11 error, as before.

@@ -43,9 +43,10 @@ struct DeferredEvent
     // queue (a map change), false drops the event (an event about THIS map: MAP_PLAYER_ENTER).
     bool followPlayer = false;
     // Further events of the SAME core callback (C11: Map create, Instance create and the object ADD of one add). They run
-    // right after this event with the one liveness check that this event's `needsObject` made, so a handler of one cannot
-    // suppress the others by despawning the object. Each carries the same subject; an object that is gone by then still
-    // reaches the later handlers as a handle that no longer resolves (their methods raise "no longer exists").
+    // right after this event; the group's parts that need the object (the ADD) share ONE pre-dispatch liveness check, so a
+    // handler of one cannot suppress the others by despawning the object, and a create part still runs with the captured
+    // handle when the object was already gone before the drain. An object that was gone at the check still reaches the
+    // later handlers as a handle that no longer resolves (their methods raise "no longer exists").
     std::vector<DeferredEvent> extra;
 };
 
