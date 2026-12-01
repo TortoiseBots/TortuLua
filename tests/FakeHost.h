@@ -79,6 +79,14 @@ public:
     void remove(fl::HandleData const& h);
     // A player teleports: its map record changes, old handles keep the map they were made on.
     void moveTo(fl::HandleData const& h, uint32_t map, uint32_t instance = 0);
+    // A player whose session the bot module keeps in its own manager: in the player store, not in the world session
+    // list (ForeverCore's BotSessionMgr). Its map record still follows add/moveTo/remove; refreshPlayerMaps() is where
+    // a session-only table drops it.
+    void markBot(fl::HandleData const& h) { _botPlayers.insert({h.guid.hi, h.guid.lo}); }
+    // The module's table (AccessRules.h): players answer checkAccess/currentMap from it, as the real host does.
+    // add/moveTo/remove keep it current; refreshPlayerMaps() is the world thread's tick for every player.
+    flh::PlayerMaps playerMaps;
+    void refreshPlayerMaps();
     fl::ObjectInfo* find(fl::HandleData const& h);
     bool lookup(fl::HandleData const& h, fl::ObjectInfo* out) override;
     bool despawn(fl::HandleData const& h) override;
@@ -954,6 +962,7 @@ private:
     using ObjKey = std::tuple<int, uint64_t, uint64_t>;
     static ObjKey keyOf(fl::HandleData const& h) { return {static_cast<int>(h.kind), h.guid.hi, h.guid.lo}; }
     std::map<ObjKey, Obj> _objects;
+    std::set<std::pair<uint64_t, uint64_t>> _botPlayers;   // guids markBot() named: no world session entry
     std::chrono::steady_clock::time_point _t0;
 };
 

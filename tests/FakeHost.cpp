@@ -139,18 +139,43 @@ fl::HandleData FakeHost::item(uint64_t id)
 void FakeHost::add(fl::HandleData const& h, fl::ObjectInfo const& info)
 {
     _objects[keyOf(h)] = Obj{info, flh::MapKey{h.mapId, h.instanceId}};
+    if (h.kind == fl::ObjKind::Player)
+        playerMaps.set(h.guid, flh::MapKey{h.mapId, h.instanceId});
 }
 
 void FakeHost::remove(fl::HandleData const& h)
 {
     _objects.erase(keyOf(h));
+    if (h.kind == fl::ObjKind::Player)
+        playerMaps.forget(h.guid);
 }
 
 void FakeHost::moveTo(fl::HandleData const& h, uint32_t map, uint32_t instance)
 {
     auto it = _objects.find(keyOf(h));
     if (it != _objects.end())
+    {
         it->second.current = flh::MapKey{map, instance};
+        if (h.kind == fl::ObjKind::Player)
+            playerMaps.set(h.guid, it->second.current);
+    }
+}
+
+void FakeHost::refreshPlayerMaps()
+{
+    // The module's tick (GameAccess.cpp): the world session list (humans) and the player store (every player) are
+    // merged. A bot is only in the second one, as on the real core.
+    std::vector<flh::PlayerPlacement> sessions, objects;
+    for (auto const& [key, obj] : _objects)
+    {
+        if (std::get<0>(key) != static_cast<int>(fl::ObjKind::Player))
+            continue;
+        flh::PlayerPlacement const p{fl::Guid{std::get<1>(key), std::get<2>(key)}, obj.current};
+        objects.push_back(p);
+        if (_botPlayers.count({p.guid.hi, p.guid.lo}) == 0)
+            sessions.push_back(p);
+    }
+    flh::refreshPlayerTable(playerMaps, sessions, objects);
 }
 
 fl::ObjectInfo* FakeHost::find(fl::HandleData const& h)
@@ -220,9 +245,9 @@ fl::Access FakeHost::checkAccess(fl::HandleData const& h)
     switch (h.kind)
     {
         case fl::ObjKind::Player:
+            // As the real host: the handle names the map it was made on, the table says where the player is now.
             declared = flh::MapKey{h.mapId, h.instanceId};
-            if (it != _objects.end())
-                current = it->second.current;
+            current = playerMaps.get(h.guid);
             break;
         case fl::ObjKind::Item:
             if (it != _objects.end())
@@ -243,7 +268,16 @@ fl::Access FakeHost::checkAccess(fl::HandleData const& h)
 
 bool FakeHost::currentMap(fl::HandleData const& h, uint32_t& mapId, uint32_t& instanceId)
 {
-    if (h.kind == fl::ObjKind::Player || h.kind == fl::ObjKind::Item)
+    if (h.kind == fl::ObjKind::Player)
+    {
+        std::optional<flh::MapKey> const key = playerMaps.get(h.guid);
+        if (!key)
+            return false;
+        mapId = key->map;
+        instanceId = key->instance;
+        return true;
+    }
+    if (h.kind == fl::ObjKind::Item)
     {
         auto it = _objects.find(keyOf(h));
         if (it == _objects.end())

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+* **Bot players resolve like any other player:** the player-map table the access checks read is rebuilt every tick from
+  both the core's world session list and the object accessor's player store. A bot player's session is kept by the bot
+  module, never by the world session list, so a table built from the session list alone dropped every bot each tick and
+  refused its handle as `Player no longer exists`; an event that passes a bot player (login, kill, use, gossip, group)
+  now answers `GetName`, `GetLevel` and the other methods like a human's (#24).
+
 * **Native creature and game object events on ForeverCore 0.1.40:** the C1-C4 core hooks are detected on the pinned
   core (detection mask 127), so creature `ADD`/`REMOVE`/`ENTER_COMBAT`/`LEAVE_COMBAT`/`DIED`/`SPAWN`, game object
   `ADD`/`REMOVE`/`USE`, global item use, player gossip and player `COMMAND` fire without a template `ScriptName`.

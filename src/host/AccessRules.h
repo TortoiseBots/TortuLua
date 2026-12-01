@@ -78,6 +78,13 @@ private:
     std::atomic<bool> _mapsIdle{true};
 };
 
+// One player for the table below: its GUID and where it is now.
+struct PlayerPlacement
+{
+    fl::Guid guid;
+    MapKey key;
+};
+
 // Where every player is now, as recorded by the hooks that run on the thread that owns the change (login, map change,
 // logout) and refreshed by the world thread each tick. Any thread may read it: a map thread asks "is this player on my
 // map?" here instead of touching the Player. A player in transit is momentarily on its old map here, so it answers
@@ -98,4 +105,11 @@ private:
     mutable std::mutex _mutex;
     std::map<Key, MapKey> _maps;
 };
+
+// The world thread's per-tick rebuild of that table (maps idle). `sessions` is the core's world session list and
+// `objects` the object accessor's player store: a bot player has a session, but the bot module keeps it in its own
+// manager, so the world session list never has it and only the store does. Both are taken, or every method call on a
+// bot's handle is refused as "gone" by the map threads' checks.
+void refreshPlayerTable(PlayerMaps& maps, std::vector<PlayerPlacement> const& sessions,
+                        std::vector<PlayerPlacement> const& objects);
 }  // namespace flh

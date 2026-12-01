@@ -146,6 +146,25 @@ TEST_CASE("access: the player map record answers from the hooks, not from the pl
     writer.join();
 }
 
+TEST_CASE("player table: the tick takes the session list and the player store")
+{
+    // The core's world session list has the humans; a bot's session lives in the bot module, so only the object
+    // accessor's player store has it. Both are merged, and a player in both is stored once.
+    flh::PlayerMaps maps;
+    fl::Guid const human{4ull << 58, 1}, bot{4ull << 58, 2};
+    std::vector<flh::PlayerPlacement> const sessions{{human, MapKey{0, 0}}};
+    std::vector<flh::PlayerPlacement> const objects{{human, MapKey{0, 0}}, {bot, MapKey{1, 7}}};
+    flh::refreshPlayerTable(maps, sessions, objects);
+    CHECK(*maps.get(human) == MapKey{0, 0});
+    CHECK(*maps.get(bot) == MapKey{1, 7});
+    CHECK(maps.size() == 2);
+
+    // A player that is in neither list is dropped: the table is still the truth of this tick.
+    flh::refreshPlayerTable(maps, sessions, sessions);
+    CHECK(maps.size() == 1);
+    CHECK_FALSE(maps.get(bot).has_value());
+}
+
 TEST_CASE("deferred work: bounded, ordered, and a job queued by a job waits for the next drain")
 {
     flh::DeferQueue q(3);
