@@ -6,8 +6,8 @@
   `SpellScript`/`AuraScript` to a spell only when at least one Lua handler is registered for its id, so an unscripted
   spell pays no hook object. All 23 `RegisterSpellEvent` events forward the documented arguments (spell/aura/effect
   handles, effect index, target list, proc info) and returns (prevent application/tick/effect handling, cast result,
-  amounts, destination). Everything compiles out on 0.1.39.1 and 0.1.40 (detection bits: the mask is 511 on 0.1.41,
-  127 on 0.1.40, 28 on 0.1.39.1).
+  amounts, destination). Everything compiles out on 0.1.39 and 0.1.40 (detection bits: the mask is 511 on 0.1.41,
+  127 on 0.1.40, 28 on 0.1.39).
 * **Dummy and script effect events (C9, ForeverCore 0.1.41):** the `SPELL_EFFECT_DUMMY` and `SPELL_EFFECT_SCRIPT_EFFECT`
   events of the creature (30), game object (3) and item (1) families fire for the spell's target through the same loader;
   they are armed only when a handler for the family exists.

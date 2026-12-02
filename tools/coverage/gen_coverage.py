@@ -123,9 +123,9 @@ EVENT_NOTES = {
 # Engine caveats of a documented name, from README.md ('Eluna mode') and knowledge/modes/eluna-mode.md.
 CLASS_NOTES = {
     "AuraEffect": "reachable from a spell event handler when built against ForeverCore 0.1.41; the 23 spell events "
-                  "compile out on 0.1.39.1 and 0.1.40",
+                  "compile out on 0.1.39 and 0.1.40",
     "ElunaProcInfo": "reachable from a spell event handler when built against ForeverCore 0.1.41; the 23 spell events "
-                     "compile out on 0.1.39.1 and 0.1.40",
+                     "compile out on 0.1.39 and 0.1.40",
     "Object": "the 17 update-field and flag stubs: this core stores typed update-field fragments, and the setter type "
               "is private to its entity classes (Object/Updates/UpdateField.h: UpdateFieldPrivateSetter), so there is no "
               "public by-index or by-flag reader/writer",
@@ -191,7 +191,7 @@ GLOBAL_NOTES = {
     "GetUnitGUID": "returns the 32-digit hex guid (same form as Object:GetGUID); optional third mapId defaults to 0 "
                    "(required to match spawns off map 0)",
     "RegisterSpellEvent": "all 23 events run through one GlobalSpellScriptLoader built against ForeverCore 0.1.41; "
-                          "the adapter is compiled out on 0.1.39.1 and 0.1.40, where the registration stays a stub",
+                          "the adapter is compiled out on 0.1.39 and 0.1.40, where the registration stays a stub",
     "RegisterInstanceEvent": "CREATURE_CREATE (5) and GAMEOBJECT_CREATE (6) come from the C1/C2 hooks (0.1.40), LOAD "
                              "(2) and CHECK_ENCOUNTER (7) from WorldScript's instance hooks (0.1.41); INITIALIZE (1), "
                              "UPDATE (3) and PLAYER_ENTER (4) still need InstanceScript forwarding. An instance id is "
@@ -493,7 +493,7 @@ PINNED_CORE_HOOKS = frozenset({"AllCreature", "AllGameObject", "GossipSelect", "
 CORE_0141_EVENTS = ({(family, event) for family in ("spell",) for event in range(1, 24)} |
                     {("creature", 30), ("gameobject", 3), ("item", 1), ("map", 2), ("map", 7),
                      ("instance", 2), ("instance", 7)})
-CORE_0141_NOTE = "implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39.1 and 0.1.40"
+CORE_0141_NOTE = "implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39 and 0.1.40"
 
 
 class Eval:
@@ -1123,7 +1123,7 @@ class Coverage:
             "",
             "Status is computed for the pinned core **with** the C1-C4 core hooks and the 0.1.41 hooks (ForeverCore "
             "0.1.41, detection mask 511): those events fire globally, without the ScriptName interim path, and the "
-            "spell/aura events, the dummy effect events and instance LOAD/CHECK_ENCOUNTER compile out on 0.1.39.1 and "
+            "spell/aura events, the dummy effect events and instance LOAD/CHECK_ENCOUNTER compile out on 0.1.39 and "
             "0.1.40 (their note says so). An event whose notification still needs a hook the core lacks registers and "
             "logs `needs core hook Cn` once; `Requires` names that hook. C5-C8, C10 and C13 have no core hook on this "
             "pin, with one exception: C11's CREATURE_CREATE and GAMEOBJECT_CREATE on dungeon and raid maps are "

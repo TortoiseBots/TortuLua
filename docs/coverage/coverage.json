@@ -279,7 +279,7 @@
   },
   "RegisterSpellEvent": {
    "status": "implemented",
-   "note": "all 23 events run through one GlobalSpellScriptLoader built against ForeverCore 0.1.41; the adapter is compiled out on 0.1.39.1 and 0.1.40, where the registration stays a stub"
+   "note": "all 23 events run through one GlobalSpellScriptLoader built against ForeverCore 0.1.41; the adapter is compiled out on 0.1.39 and 0.1.40, where the registration stays a stub"
   },
   "RegisterUniqueCreatureEvent": {
    "status": "implemented"
@@ -4167,7 +4167,7 @@
      "declared": "AuraEffect"
     }
    },
-   "note": "reachable from a spell event handler when built against ForeverCore 0.1.41; the 23 spell events compile out on 0.1.39.1 and 0.1.40"
+   "note": "reachable from a spell event handler when built against ForeverCore 0.1.41; the 23 spell events compile out on 0.1.39 and 0.1.40"
   },
   "ElunaProcInfo": {
    "inherits": null,
@@ -4286,7 +4286,7 @@
      "declared": "ElunaProcInfo"
     }
    },
-   "note": "reachable from a spell event handler when built against ForeverCore 0.1.41; the 23 spell events compile out on 0.1.39.1 and 0.1.40"
+   "note": "reachable from a spell event handler when built against ForeverCore 0.1.41; the 23 spell events compile out on 0.1.39 and 0.1.40"
   },
   "SpellInfo": {
    "inherits": null,
@@ -5655,7 +5655,7 @@
     "status": "implemented",
     "name": "DUMMY_EFFECT",
     "requires": null,
-    "note": "implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39.1 and 0.1.40"
+    "note": "implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39 and 0.1.40"
    },
    "31": {
     "status": "implemented",
@@ -5703,7 +5703,7 @@
     "status": "implemented",
     "name": "DUMMY_EFFECT",
     "requires": null,
-    "note": "implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39.1 and 0.1.40"
+    "note": "implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39 and 0.1.40"
    },
    "4": {
     "status": "implemented",
@@ -5768,7 +5768,7 @@
     "status": "implemented",
     "name": "DUMMY_EFFECT",
     "requires": null,
-    "note": "implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39.1 and 0.1.40"
+    "note": "implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39 and 0.1.40"
    },
    "2": {
     "status": "implemented",
@@ -5969,7 +5969,7 @@
     "status": "implemented",
     "name": "LOAD",
     "requires": null,
-    "note": "implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39.1 and 0.1.40; dungeon and raid maps only (C11 LOAD): a world map registration is accepted but never fires"
+    "note": "implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39 and 0.1.40; dungeon and raid maps only (C11 LOAD): a world map registration is accepted but never fires"
    },
    "3": {
     "status": "implemented",
@@ -5997,7 +5997,7 @@
     "status": "implemented",
     "name": "CHECK_ENCOUNTER",
     "requires": null,
-    "note": "implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39.1 and 0.1.40; dungeon and raid maps only (C11 CHECK_ENCOUNTER): a world map registration is accepted but never fires"
+    "note": "implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39 and 0.1.40; dungeon and raid maps only (C11 CHECK_ENCOUNTER): a world map registration is accepted but never fires"
    }
   },
   "instance": {
@@ -6011,7 +6011,7 @@
     "status": "implemented",
     "name": "LOAD",
     "requires": null,
-    "note": "implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39.1 and 0.1.40"
+    "note": "implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39 and 0.1.40"
    },
    "3": {
     "status": "stub",
@@ -6041,7 +6041,7 @@
     "status": "implemented",
     "name": "CHECK_ENCOUNTER",
     "requires": null,
-    "note": "implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39.1 and 0.1.40"
+    "note": "implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39 and 0.1.40"
    }
   },
   "packet": {

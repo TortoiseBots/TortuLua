@@ -432,7 +432,7 @@ function RegisterPlayerGossipEvent(entry, event, arg3, arg4) end
 ---@return any
 function RegisterServerEvent(event, arg2, arg3) end
 
----all 23 events run through one GlobalSpellScriptLoader built against ForeverCore 0.1.41; the adapter is compiled out on 0.1.39.1 and 0.1.40, where the registration stays a stub
+---all 23 events run through one GlobalSpellScriptLoader built against ForeverCore 0.1.41; the adapter is compiled out on 0.1.39 and 0.1.40, where the registration stays a stub
 ---@param entry any
 ---@param event any
 ---@param arg3 any
