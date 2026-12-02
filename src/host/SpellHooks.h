@@ -11,11 +11,25 @@
 #include "EluRouter.h"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <vector>
 
 namespace flh
 {
+// The targets a target-select handler left in its table, rebuilt for the spell's own map: an entry survives only when it
+// is a handle whose object is in the world and on the caster's map instance. A kept handle (or one from GetPlayerByName)
+// of another map must never enter this spell's target list: the map thread would touch it (cross-thread crash).
+struct SpellTargets
+{
+    std::vector<fl::HandleData> kept;
+    size_t dropped = 0;   // non-handles, gone objects and objects of another map
+};
+// `spellMap` is the caster's map, none when the caster is not in the world (then nothing survives). `resolve` answers
+// the object's CURRENT map key, nothing when it is gone or out of the world.
+SpellTargets spellTargetsOnMap(std::vector<fl::EventValue> const& items, std::optional<MapKey> spellMap,
+                               std::function<std::optional<MapKey>(fl::HandleData const&)> const& resolve);
+
 class SpellDispatch
 {
 public:

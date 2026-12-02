@@ -6,6 +6,30 @@ using fl::EluKind;
 using fl::EventResult;
 using fl::EventValue;
 
+SpellTargets spellTargetsOnMap(std::vector<EventValue> const& items, std::optional<MapKey> spellMap,
+                               std::function<std::optional<MapKey>(fl::HandleData const&)> const& resolve)
+{
+    SpellTargets out;
+    if (!spellMap)
+    {
+        out.dropped = items.size();   // no live caster: no target can belong to this spell's map
+        return out;
+    }
+    out.kept.reserve(items.size());
+    for (EventValue const& value : items)
+    {
+        auto const* handle = std::get_if<fl::HandleData>(&value.v);
+        std::optional<MapKey> const map = handle && resolve ? resolve(*handle) : std::nullopt;
+        if (!map || *map != *spellMap)
+        {
+            ++out.dropped;
+            continue;
+        }
+        out.kept.push_back(*handle);
+    }
+    return out;
+}
+
 namespace
 {
 std::shared_ptr<fl::Engine> worldEngine(SpellDispatch::EngineFn const& engine)

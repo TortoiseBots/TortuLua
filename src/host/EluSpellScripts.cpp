@@ -13,6 +13,7 @@
 #include "Creature.h"
 #include "GameObject.h"
 #include "Item.h"
+#include "Log.h"
 #include "Map.h"
 #include "Player.h"
 #include "ScriptMgr.h"
@@ -36,7 +37,6 @@ using fl::EluKind;
 using fl::EventList;
 using fl::EventResult;
 using fl::EventValue;
-using fl::HandleData;
 
 constexpr uint32_t bit(uint32_t event) { return 1u << event; }
 // The events of the AuraScript half (AURA_APPLICATION .. PROC); 1, 10-23 are SpellScript events.
@@ -143,6 +143,14 @@ public:
     void Register() override;
 
 private:
+    void warnDroppedTargets(char const* hook, size_t count)
+    {
+        if (_warnedTargets)
+            return;
+        _warnedTargets = true;
+        TC_LOG_WARN("forever.lua", "ForeverLua: spell {} {}: dropped {} target(s) that are not on the caster's map",
+                    _spellId, hook, count);
+    }
     void cast(uint32_t event)
     {
         std::vector<EventValue> args{EventValue(flh::handleForSpell(GetSpell())), EventValue(false)};
@@ -175,15 +183,28 @@ private:
         auto const* after = std::get_if<std::shared_ptr<EventList>>(&args[2].v);
         if (!after || !*after)
             return;
+        // The handler's table is rebuilt for this spell's map: a kept handle of another map (or a name lookup) must never
+        // enter the list this map's thread will touch.
+        flh::SpellTargets const kept = flh::spellTargetsOnMap((*after)->items, spellScope(GetSpell()),
+                                                              [](fl::HandleData const& handle) {
+                                                                  return mapOf(flh::findObject(handle));
+                                                              });
+        if (kept.dropped)
+            warnDroppedTargets("object area target list", kept.dropped);
         std::list<WorldObject*> out;
-        for (EventValue const& value : (*after)->items)
-            if (auto const* handle = std::get_if<HandleData>(&value.v))
-                if (WorldObject* object = flh::findObject(*handle))
-                    out.push_back(object);
+        for (fl::HandleData const& handle : kept.kept)
+            if (WorldObject* object = flh::findObject(handle))
+                out.push_back(object);
         targets = std::move(out);
     }
     void objectTarget(SpellEffIndex effIndex, WorldObject*& target)
     {
+        // The hook hands the target to Lua: an object of another map would be touched by this map's thread.
+        if (target && mapOf(target) != spellScope(GetSpell()))
+        {
+            warnDroppedTargets("object target", 1);
+            return;
+        }
         std::vector<EventValue> args{EventValue(flh::handleForSpell(GetSpell())),
                                      EventValue(static_cast<int64_t>(effIndex)), objectValue(target)};
         fire(GetSpell(), 14, std::move(args));
@@ -205,6 +226,13 @@ private:
         if (!numberOf(r.values[0], mapId) || !numberOf(r.values[1], x) || !numberOf(r.values[2], y) ||
             !numberOf(r.values[3], z) || !numberOf(r.values[4], o))
             return;
+        // A destination on another map would be resolved by this map's thread: refuse the override.
+        std::optional<flh::MapKey> const here = spellScope(GetSpell());
+        if (!here || mapId != static_cast<double>(here->map))
+        {
+            warnDroppedTargets("destination", 1);
+            return;
+        }
         target._position = WorldLocation(static_cast<uint32>(mapId), static_cast<float>(x), static_cast<float>(y),
                                          static_cast<float>(z), static_cast<float>(o));
     }
@@ -305,6 +333,7 @@ private:
     uint32_t _spellId;
     SpellInfo const* _info;
     bool _dummy;
+    bool _warnedTargets = false;
 };
 
 void forever_lua_spell_script::Register()

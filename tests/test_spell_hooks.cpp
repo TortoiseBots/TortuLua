@@ -8,6 +8,8 @@
 #include "SpellHooks.h"
 #include "engine/StateSet.h"
 
+#include <optional>
+
 using namespace fltest;
 
 namespace
@@ -154,6 +156,31 @@ TEST_CASE("C14: a target-select handler changes the targets table in place")
     auto const* kept = std::get_if<fl::HandleData>(&(*after)->items[0].v);
     REQUIRE(kept != nullptr);
     CHECK(kept->guid == second.guid);
+}
+
+TEST_CASE("C14: a target list keeps only live objects of the spell's own map instance")
+{
+    fl::HandleData const here = FakeHost::creature(1, 4, 7);
+    fl::HandleData const otherInstance = FakeHost::creature(2, 4, 8);
+    fl::HandleData const otherMap = FakeHost::creature(3, 5, 7);
+    fl::HandleData const gone = FakeHost::creature(4, 4, 7);
+    std::vector<fl::EventValue> const items{fl::EventValue(here), fl::EventValue(int64_t(42)),
+                                            fl::EventValue(otherInstance), fl::EventValue(otherMap),
+                                            fl::EventValue(gone), fl::EventValue(here)};
+    auto resolve = [&gone](fl::HandleData const& h) -> std::optional<flh::MapKey> {
+        if (h == gone)
+            return std::nullopt;   // out of the world
+        return flh::MapKey{h.mapId, h.instanceId};
+    };
+    flh::SpellTargets const kept = flh::spellTargetsOnMap(items, flh::MapKey{4, 7}, resolve);
+    REQUIRE(kept.kept.size() == 2);   // the same object twice is kept twice, in order
+    CHECK(kept.kept[0] == here);
+    CHECK(kept.kept[1] == here);
+    CHECK(kept.dropped == 4);   // the number, the other instance, the other map and the gone object
+    // A spell whose caster is not in the world has no map: nothing survives.
+    flh::SpellTargets const none = flh::spellTargetsOnMap(items, std::nullopt, resolve);
+    CHECK(none.kept.empty());
+    CHECK(none.dropped == items.size());
 }
 
 TEST_CASE("C9: the dummy effect reaches the creature, game object and item families")
