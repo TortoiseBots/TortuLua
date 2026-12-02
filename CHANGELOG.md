@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+* **Chat events on the core's own hook:** player `CHAT`, `WHISPER`, `GROUP_CHAT`, `GUILD_CHAT` and `CHANNEL_CHAT`
+  (18-22) are implemented on both supported cores from `PlayerScript::OnChat`; a changed message is written back.
+  A returned `false` cannot block the message: the core's hook is void, and the engine logs that gap once per event.
+* **Instance create events (C11):** `RegisterInstanceEvent` and the `CREATURE_CREATE` / `GAMEOBJECT_CREATE` events
+  (5/6) of the Map and Instance families work for dungeon and raid maps when the core has the C1/C2 add-world hooks
+  (0.1.40). The hooks queue a GUID and the map update (dungeon maps: the world update) runs the handler outside the
+  core's hook stack. Registering a create event for a world map raises, and an instance id is the core's runtime id
+  (the core reuses freed ids, including for a later run of the same dungeon, so a handler that keeps per-run state
+  re-registers each run and clears it with `ClearInstanceEvents`). `LOAD`, `CHECK_ENCOUNTER` and an instance map's
+  `INITIALIZE`/`UPDATE`/`PLAYER_ENTER` still need core hook C11.
+
+* **Bot players resolve like any other player:** the player-map table the access checks read is rebuilt every tick from
+  both the core's world session list and the object accessor's player store. A bot player's session is kept by the bot
+  module, never by the world session list, so a table built from the session list alone dropped every bot each tick and
+  refused its handle as `Player no longer exists`; an event that passes a bot player (login, kill, use, gossip, group)
+  now answers `GetName`, `GetLevel` and the other methods like a human's (#24).
+
+* **Live selftest scripts for rows R4, R5, R6 and R8:** creature gossip with two options and a code box (plus
+  world-database setup and teardown SQL for creature 90001), packet and battleground events, item use and item gossip
+  select on a Hearthstone, and the bot API snapshot; `scripts/selftest/README.md` gives the setup and the expected
+  PASS/FAIL log lines.
+* **Selftest R8 accepts the engine's guid string:** `r8_bot_api.lua` checks `Bot:GetGUID()` against the host's
+  `ObjectGuid::ToString` form (`Player-<realm>-<hex counter>`, e.g. `Player-70-0000000C`) instead of assuming 32 hex
+  digits, so a healthy live run no longer turns every bot line into FAIL for that field alone.
+
 * **Native creature and game object events on ForeverCore 0.1.40:** the C1-C4 core hooks are detected on the pinned
   core (detection mask 127), so creature `ADD`/`REMOVE`/`ENTER_COMBAT`/`LEAVE_COMBAT`/`DIED`/`SPAWN`, game object
   `ADD`/`REMOVE`/`USE`, global item use, player gossip and player `COMMAND` fire without a template `ScriptName`.

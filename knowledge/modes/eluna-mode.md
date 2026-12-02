@@ -21,13 +21,15 @@ Check `docs/COVERAGE.md` for the exact per-symbol compatibility matrix.
 
 # Handles, GUIDs, and Transient Objects
 
-- **Handle resolution:** Re-resolved on every call. Gone objects raise `"<Class> no longer exists"` (except `GetGUID/GetGUIDLow/GetEntry/GetTypeId` and `IsInWorld`). Cross-map handles raise `"object is on another map"`; access rules are checked before lookup.
+- **Handle resolution:** Re-resolved on every call. Gone objects raise `"<Class> no longer exists"` (except `GetGUID/GetGUIDLow/GetEntry/GetTypeId` and `IsInWorld`). Cross-map handles raise `"object is on another map"`; access rules are checked before lookup. A bot player's handle resolves like a human's: the per-tick player table merges the core's world session list with the object accessor's player store, because a bot's session is kept by the bot module and never appears in the world session list (#24).
 - **128-bit GUIDs:** `Object:GetGUID()` returns a 32-digit hex string carrying all 128 bits (type, entry, map in the high half). Lookup globals also accept integers (low counter, high half `0`).
 - **Transient spell handles:** `Spell`, `Aura`, `AuraEffect` and `ElunaProcInfo` handles are valid only during the Lua call that produced them; use `SpellInfo` (`GetSpellInfo(id)`, `Spell:GetSpellInfo`, `Aura:GetSpellInfo`, `AuraEffect:GetSpellInfo`, `ElunaProcInfo:GetSpellInfo`) for non-stale core spell data.
 
 # Core Hooks vs ScriptName Binding
 
 Events lacking a core hook register and log `event <family> <NAME> needs core hook Cn` once (C1-C14). ForeverCore 0.1.40 declares C1-C4 (auto-detected by CMake: detection mask 127); ForeverCore 0.1.39.1 has only C3/C4 (mask 28). On 0.1.40 creature `ADD`/`REMOVE`, creature `ENTER_COMBAT`/`LEAVE_COMBAT`/`DIED`/`SPAWN`, gameobject `ADD`/`REMOVE`/`USE`, global item use and player-command events fire for every entry, without wrapping or replacing any C++ AI. A creature or gameobject with a C++ `ScriptName` (a boss, `npc_guard_generic`) gets these events too; only the module's own `forever_lua` and `forever_lua_gameobject` entries are skipped, because those AIs fire the same events themselves, so nothing fires twice.
+
+Chat is not a hook-gated family: `PlayerScript::OnChat` exists in both supported cores, so player `CHAT`/`WHISPER`/`GROUP_CHAT`/`GUILD_CHAT`/`CHANNEL_CHAT` fire everywhere and a changed message is written back. The hook is void, so a returned `false` cannot block a message (the engine logs that gap once). With C1/C2 on 0.1.40, dungeon and raid maps also get the Map/Instance `CREATURE_CREATE` and `GAMEOBJECT_CREATE` events (and `RegisterInstanceEvent(instance_id, 5|6, fn)`), forwarded from the add hooks; `LOAD`, `CHECK_ENCOUNTER` and an instance map's `INITIALIZE`/`UPDATE`/`PLAYER_ENTER` still need C11.
 
 The remaining AI-only events (creature `RESET` (23), `TARGET_DIED`, waypoints, damage, summons; gameobject `AIUPDATE`/`SPAWN`/`QUEST_*`; item quest/expire/remove) still need the template `ScriptName = 'forever_lua'`, `'forever_lua_gameobject'` or `'forever_lua_item'`.
 

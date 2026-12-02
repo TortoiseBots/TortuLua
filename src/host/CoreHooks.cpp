@@ -60,6 +60,16 @@ bool ownsNotifyEvents(std::string_view scriptName, bool gameObject)
     return scriptName == (gameObject ? "forever_lua_gameobject" : "forever_lua");
 }
 
+// The Map argument of a map event (docs: Map object), built from the queued key: the hook has no Map pointer to keep.
+fl::HandleData mapArgument(MapKey const& key)
+{
+    fl::HandleData h;
+    h.kind = fl::ObjKind::Map;
+    h.mapId = key.map;
+    h.instanceId = key.instance;
+    return h;
+}
+
 // The subject as the hook saw it: its handle stamped with the hook-time map (HookWhen::map).
 static Subject stamp(Subject s, HookWhen const& when)
 {
@@ -103,6 +113,49 @@ void HookDispatch::object(HookWhen when, EluKind kind, Subject const& me, uint32
     _router.queueHook(when.creating, key, when.nowMs, kind, s.entry, event, std::move(args), s.handle, !gone);
 }
 
+// One queue entry (a part of a core callback's notification).
+DeferredEvent queuedPart(EluKind kind, uint32_t entry, uint32_t event, std::vector<EventValue> args)
+{
+    DeferredEvent ev;
+    ev.kind = kind;
+    ev.entry = entry;
+    ev.event = event;
+    ev.args = std::move(args);
+    return ev;
+}
+
+// C11: the add of a creature or game object, queued as ONE notification: the Map create (every instance of the map) and
+// the Instance create (this instance only) when the hook-time map is an instance, then the object's own ADD. The parts run
+// under one liveness check (DeferredEvent::extra), so a handler of one cannot suppress the others by despawning the
+// object. The docs arguments of the create events are (event, instance_data, map, creature|go); instance_data is nil at
+// this core (no generic instance data store). No Lua runs inside the core's add hook.
+void HookDispatch::objectAdded(HookWhen when, Subject const& me, EluKind kind, uint32_t addEvent,
+                               uint32_t createEvent) const
+{
+    MapKey const key{me.handle.mapId, me.handle.instanceId};
+    std::vector<DeferredEvent> parts;
+    if (when.instanced && key.instance != 0)
+    {
+        std::vector<EventValue> args{EventValue(), EventValue(mapArgument(key)), EventValue(me.handle)};
+        if (_router.listening(EluKind::Map, key.map, createEvent, key))
+            parts.push_back(queuedPart(EluKind::Map, key.map, createEvent, args));
+        if (_router.listening(EluKind::Instance, key.instance, createEvent, key))
+            parts.push_back(queuedPart(EluKind::Instance, key.instance, createEvent, std::move(args)));
+    }
+    if (_router.listening(kind, me, addEvent))
+    {
+        DeferredEvent add = queuedPart(kind, me.entry, addEvent, {EventValue(me.handle)});
+        add.needsObject = true;
+        parts.push_back(std::move(add));
+    }
+    if (parts.empty())
+        return;
+    DeferredEvent main = std::move(parts.front());
+    parts.erase(parts.begin());
+    _router.queueHook(when.creating, key, when.nowMs, main.kind, main.entry, main.event, std::move(main.args), me.handle,
+                      main.needsObject, false, std::move(parts));
+}
+
 // A server event about this subject (on_world_delete_*): the world state, in the subject's map scope; queued the same way.
 void HookDispatch::serverEvent(HookWhen when, Subject const& me, uint32_t event, bool gone) const
 {
@@ -131,9 +184,9 @@ void HookDispatch::playerMapChanged(fl::HandleData const& player, HookWhen when)
 void HookDispatch::creatureAdded(Subject const& meIn, HookWhen when) const
 {
     Subject const me = stamp(meIn, when);
-    if (!has(fl::CoreHook::AllCreature) || !_router.listening(EluKind::Creature, me, 36))
+    if (!has(fl::CoreHook::AllCreature))
         return;
-    object(when, EluKind::Creature, me, 36, {EventValue(me.handle)});
+    objectAdded(when, me, EluKind::Creature, 36, 5);   // ADD 36, and C11's CREATURE_CREATE 5 on an instance map
 }
 
 void HookDispatch::creatureRemoved(Subject const& meIn, HookWhen when) const
@@ -151,9 +204,9 @@ void HookDispatch::creatureRemoved(Subject const& meIn, HookWhen when) const
 void HookDispatch::gameObjectAdded(Subject const& meIn, HookWhen when) const
 {
     Subject const me = stamp(meIn, when);
-    if (!has(fl::CoreHook::AllGameObject) || !_router.listening(EluKind::GameObject, me, 12))
+    if (!has(fl::CoreHook::AllGameObject))
         return;
-    object(when, EluKind::GameObject, me, 12, {EventValue(me.handle)});
+    objectAdded(when, me, EluKind::GameObject, 12, 6);   // ADD 12, and C11's GAMEOBJECT_CREATE 6 on an instance map
 }
 
 void HookDispatch::gameObjectRemoved(Subject const& meIn, HookWhen when) const

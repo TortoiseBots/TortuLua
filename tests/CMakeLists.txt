@@ -12,6 +12,7 @@ endif()
 
 add_executable(forever_lua_tests
   FakeHost.cpp
+  test_bot_players.cpp
   test_bots.cpp
   test_bots_orders.cpp
   test_budget.cpp

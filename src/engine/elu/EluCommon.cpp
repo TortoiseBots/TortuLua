@@ -414,11 +414,8 @@ char const* hookGapFor(fl::Config const& cfg, fl::EluKind kind, uint32_t event)
             switch (event)
             {
                 case 42: return fl::hasCoreHook(cfg, fl::CoreHook::PlayerCommand) ? nullptr : "C4";
-                case 18:
-                case 19:
-                case 20:
-                case 21:
-                case 22: return "C6";
+                // 18-22 (CHAT, WHISPER, GROUP_CHAT, GUILD_CHAT, CHANNEL_CHAT) are fired by PlayerScript::OnChat in both
+                // supported cores. The hook is void: a handler's false cannot block the message (EluHooks logs that gap).
                 case 23:
                 case 29:
                 case 31:
@@ -446,9 +443,31 @@ char const* hookGapFor(fl::Config const& cfg, fl::EluKind kind, uint32_t event)
         case fl::EluKind::Spell:
             return "C14";
         case fl::EluKind::Map:
+            // C11: the C1/C2 add-world hooks forward CREATURE_CREATE (5) and GAMEOBJECT_CREATE (6) for instance maps on
+            // ForeverCore 0.1.40. LOAD (2) and CHECK_ENCOUNTER (7) still need InstanceScript forwarding. A world map has
+            // INITIALIZE/UPDATE/PLAYER_ENTER from its own map script.
+            switch (event)
+            {
+                case 5: return c1 ? nullptr : "C11";
+                case 6: return c2 ? nullptr : "C11";
+                case 2:
+                case 7: return "C11";
+                default: return nullptr;
+            }
         case fl::EluKind::Instance:
-            // LOAD, CREATURE_CREATE, GAMEOBJECT_CREATE and CHECK_ENCOUNTER need InstanceScript forwarding (C11).
-            return (event == 2 || event == 5 || event == 6 || event == 7) ? "C11" : nullptr;
+            // An instance map has no map script at this core (the core's InstanceMapScript is database-bound): besides
+            // LOAD and CHECK_ENCOUNTER, INITIALIZE/UPDATE/PLAYER_ENTER also need C11 forwarding.
+            switch (event)
+            {
+                case 1:
+                case 2:
+                case 3:
+                case 4:
+                case 7: return "C11";
+                case 5: return c1 ? nullptr : "C11";
+                case 6: return c2 ? nullptr : "C11";
+                default: return nullptr;
+            }
         case fl::EluKind::Packet: return nullptr;   // registered here, wired with the core's packet hooks in E5
         case fl::EluKind::Bot: return nullptr;      // our own API: the bot snapshot needs no core hook
     }

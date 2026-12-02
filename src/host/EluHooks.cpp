@@ -147,6 +147,9 @@ flh::HookWhen hookWhen(WorldObject const* o)
     // for the map it leaves and its ADD for the map it enters, each routed by that key (never by what GetMapId says later).
     if (map)
         when.map = flh::MapKey{map->GetId(), map->GetInstanceId()};
+    // C11: only an instance (dungeon or raid) map forwards the create events of its creatures and game objects; a world
+    // map fires nothing extra (it has ADD/REMOVE).
+    when.instanced = map && map->ToInstanceMap() != nullptr;
     return when;
 }
 

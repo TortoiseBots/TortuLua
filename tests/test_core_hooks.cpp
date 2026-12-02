@@ -778,8 +778,141 @@ TEST_CASE("hook dispatch: creature and game object hooks queue by GUID while the
     CHECK(rig.ok("return table.concat(log, ',')") == "rm1,del");
 }
 
-// A hunter pet is kept in the core's Pet store, not the Creature store (Map::GetCreature never finds it): the lookup of a
-// creature handle must fall back to GetPet, or a queued pet ADD resolves to nothing at the drain and is dropped.
+// C11 on ForeverCore 0.1.40: the C1/C2 add hooks forward an instance map's create events. The hook queues a GUID handle;
+// the drain runs Lua. Only the instance's own map and its Instance family are reached: an open-world creature fires
+// neither, and a world-map creature never reaches an Instance handler.
+TEST_CASE("C11: an instance create fires the map and instance handlers once; a world map fires no instance handler")
+{
+    HooksRig rig(kAllHooks);
+    rig.host.instancedMaps.insert(30);
+    rig.ok("log = {}\n"
+           "RegisterMapEvent(30, 5, function(ev, data, m, c) log[#log+1] = 'map' .. ev .. ':' .. tostring(data) .. ':' .. m:GetMapId() .. ':' .. m:GetInstanceId() .. ':' .. c:GetGUIDLow() end)\n"
+           "RegisterInstanceEvent(5, 5, function(ev, data, m, c) log[#log+1] = 'inst' .. ev .. ':' .. m:GetInstanceId() .. ':' .. c:GetGUIDLow() end)\n"
+           "RegisterMapEvent(30, 6, function(ev, data, m, g) log[#log+1] = 'map' .. ev .. ':' .. g:GetGUIDLow() end)\n"
+           "RegisterInstanceEvent(5, 6, function(ev, data, m, g) log[#log+1] = 'inst' .. ev .. ':' .. g:GetGUIDLow() end)");
+    fl::HandleData c = FakeHost::creature(1, 30, 5, 77);
+    fl::HandleData go = FakeHost::gameObject(2, 30, 5, 88);
+    rig.host.add(c, fl::ObjectInfo());
+    rig.host.add(go, fl::ObjectInfo());
+    flh::MapKey const key{30, 5};
+    flh::HookWhen const instanced{false, 10, key, true};
+    // The hooks only queue: no Lua runs inside the core's add hook.
+    rig.dispatch.creatureAdded(subject(c, 77), instanced);
+    rig.dispatch.gameObjectAdded(subject(go, 88), instanced);
+    CHECK(rig.ok("return #log") == "0");
+    CHECK(flh::hookQueue().size() == 2);   // one notification per add: map + instance (+ ADD) of each object
+    CHECK(rig.drain(key) == 2);
+    CHECK(rig.ok("return table.concat(log, ',')") ==
+          "map5:nil:30:5:1,inst5:5:1,map6:2,inst6:2");
+    CHECK(flh::hookQueue().size() == 0);
+
+    // A creature of an open-world map (instance 0) fires neither family, even when a handler exists.
+    rig.ok("log = {}");
+    fl::HandleData world = FakeHost::creature(3, 0, 0, 77);
+    rig.host.add(world, fl::ObjectInfo());
+    rig.dispatch.creatureAdded(subject(world, 77), flh::HookWhen{false, 20, flh::MapKey{0, 0}, false});
+    CHECK(rig.drain(flh::MapKey{0, 0}) == 0);
+    CHECK(rig.ok("return #log") == "0");
+
+    // The same object queued while its instance map is being created replays at the first update (or player enter).
+    flh::HookWhen const creating{true, 30, key, true};
+    rig.dispatch.creatureAdded(subject(c, 77), creating);
+    CHECK(rig.ok("return #log") == "0");
+    CHECK(flh::creationQueue().size() == 1);
+    flh::EluRouter router([&rig](fl::EluKind, std::optional<flh::MapKey>) { return unowned(rig.e()); });
+    CHECK(router.replayCreation(key) == 1);
+    CHECK(rig.ok("return #log") == "2");
+}
+
+TEST_CASE("C11: one callback of an add despawning the object does not suppress the other create or the ADD")
+{
+    HooksRig rig(kAllHooks);
+    rig.host.instancedMaps.insert(30);
+    fl::HandleData c = FakeHost::creature(1, 30, 5, 77);
+    rig.host.add(c, fl::ObjectInfo());
+    rig.ok("log = {}\n"
+           "RegisterMapEvent(30, 5, function(ev, data, m, cr) log[#log+1] = 'map' cr:RemoveFromWorld() end)\n"
+           "RegisterInstanceEvent(5, 5, function(ev, data, m, cr) log[#log+1] = 'inst' end)\n"
+           "RegisterCreatureEvent(77, 36, function(ev, cr) log[#log+1] = 'add' end)");
+    bool removed = false;
+    rig.host.onGameCall = [&](fl::HandleData const& self, std::string const& op, std::vector<fl::EventValue> const&,
+                              std::vector<fl::EventValue>&) {
+        if (op == "creature.removeFromWorld" && self.guid.lo == c.guid.lo && self.guid.hi == c.guid.hi)
+        {
+            rig.host.remove(c);
+            removed = true;
+            return true;   // the simulated core removal; the next parts still get their single liveness check's result
+        }
+        return false;
+    };
+    flh::MapKey const key{30, 5};
+    rig.dispatch.creatureAdded(subject(c, 77), flh::HookWhen{false, 10, key, true});
+    CHECK(flh::hookQueue().size() == 1);   // one notification for the whole add
+    CHECK(rig.drain(key) == 1);
+    CHECK(removed);
+    CHECK(rig.ok("return table.concat(log, ',')") == "map,inst,add");
+}
+
+TEST_CASE("C11: an object removed before the drain still delivers the create events, never the ADD")
+{
+    HooksRig rig(kAllHooks);
+    rig.host.instancedMaps.insert(30);
+    fl::HandleData c = FakeHost::creature(2, 30, 5, 77);
+    rig.host.add(c, fl::ObjectInfo());
+    rig.ok("log = {}\n"
+           "RegisterMapEvent(30, 5, function(ev, data, m, cr) log[#log+1] = 'map' end)\n"
+           "RegisterInstanceEvent(5, 5, function(ev, data, m, cr) log[#log+1] = 'inst' end)\n"
+           "RegisterCreatureEvent(77, 36, function(ev, cr) log[#log+1] = 'add' end)");
+    flh::MapKey const key{30, 5};
+    rig.dispatch.creatureAdded(subject(c, 77), flh::HookWhen{false, 10, key, true});
+    // The creature is gone before the map's update: the core's create callback was synchronous, so it still fires; the
+    // ADD part is dropped like every other event about an object that no longer resolves.
+    rig.host.remove(c);
+    CHECK(rig.drain(key) == 1);
+    CHECK(rig.ok("return table.concat(log, ',')") == "map,inst");
+}
+
+
+TEST_CASE("C11: RegisterInstanceEvent and an instance map's create registrations need the C1/C2 hooks")
+{
+    // No C1/C2: the registration raises the C11 error, as before.
+    {
+        HooksRig rig(0);
+        CHECK_FALSE(rig.run("RegisterInstanceEvent(5, 5, function() end)").ok);
+        CHECK(rig.run("RegisterInstanceEvent(5, 5, function() end)").error.find("needs core hook C11") !=
+              std::string::npos);
+        rig.host.instancedMaps.insert(30);
+        CHECK_FALSE(rig.run("RegisterMapEvent(30, 6, function() end)").ok);
+    }
+    // C1 only: the creature create works, the game object create does not.
+    {
+        HooksRig rig(static_cast<unsigned>(fl::CoreHook::AllCreature));
+        rig.ok("RegisterInstanceEvent(5, 5, function() end)");
+        CHECK_FALSE(rig.run("RegisterInstanceEvent(5, 6, function() end)").ok);
+        rig.host.instancedMaps.insert(30);
+        rig.ok("RegisterMapEvent(30, 5, function() end)");
+        CHECK_FALSE(rig.run("RegisterMapEvent(30, 6, function() end)").ok);
+    }
+    // Both hooks: the create registrations are accepted; LOAD and CHECK_ENCOUNTER still need InstanceScript forwarding.
+    {
+        HooksRig rig(kAllHooks);
+        rig.ok("RegisterInstanceEvent(5, 5, function() end)\n"
+               "RegisterInstanceEvent(5, 6, function() end)");
+        CHECK_FALSE(rig.run("RegisterInstanceEvent(5, 2, function() end)").ok);
+        CHECK_FALSE(rig.run("RegisterInstanceEvent(5, 7, function() end)").ok);
+        rig.host.instancedMaps.insert(30);
+        rig.ok("RegisterMapEvent(30, 5, function() end)\n"
+               "RegisterMapEvent(30, 6, function() end)");
+        CHECK_FALSE(rig.run("RegisterMapEvent(30, 2, function() end)").ok);
+        // A world map has no instance create: the registration raises instead of registering a handler that never fires.
+        CHECK_FALSE(rig.run("RegisterMapEvent(0, 5, function() end)").ok);
+        CHECK(rig.run("RegisterMapEvent(0, 5, function() end)").error.find("only for dungeon and raid maps") !=
+              std::string::npos);
+        rig.ok("RegisterMapEvent(0, 1, function() end)");   // the world map's own lifecycle events still register
+    }
+}
+
+
 namespace
 {
 struct PetGuid

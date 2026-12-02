@@ -61,6 +61,9 @@ struct HookWhen
     // crossing maps fires both on its own, one map each). The event is queued under this map and runs in its state; the
     // object's own idea of its map when the handle is built or when the queue drains never routes it. Empty: the handle's.
     std::optional<MapKey> map;
+    // The hook-time map is an instance (dungeon or raid) map. C11 forwards its CREATURE_CREATE / GAMEOBJECT_CREATE events
+    // (docs 5/6) to the Map and Instance families from the C1/C2 add hooks; a world map has ADD/REMOVE only.
+    bool instanced = false;
 };
 
 class HookDispatch
@@ -128,6 +131,10 @@ private:
     bool has(fl::CoreHook hook) const;
     void object(HookWhen when, fl::EluKind kind, Subject const& me, uint32_t event, std::vector<fl::EventValue> args,
                 bool gone = false) const;
+    // One creature/game object add, queued as ONE notification: C11's Map create and Instance create (when the hook-time
+    // map is an instance) plus the object's own ADD. The drain checks the object once, so one handler cannot suppress the
+    // others by despawning it.
+    void objectAdded(HookWhen when, Subject const& me, fl::EluKind kind, uint32_t addEvent, uint32_t createEvent) const;
     void serverEvent(HookWhen when, Subject const& me, uint32_t event, bool gone) const;
     EluRouter _router;
     EngineFn _engine;
