@@ -402,7 +402,7 @@ public:
     bool listeningEluna(EluKind kind, uint32_t entry, uint32_t event) const;
     // RegisterUniqueCreatureEvent handlers (keyed by the creature's guid and instance).
     bool listeningElunaUnique(EluKind kind, Guid const& guid, uint32_t instance, uint32_t event) const;
-    // The event ids registered for one entry, as a bit per event id (1 << event; 0 beyond bit 30). One lock-free
+    // The event ids registered for one entry, as a bit per event id (1 << event, events 0..31). One lock-free
     // lookup instead of one per id: the spell-script loader asks this for every spell the core creates.
     uint32_t elunaEventMask(EluKind kind, uint32_t entry) const;
     // True when at least one handler of (kind, event) is registered for any entry (the dummy effect events, which are

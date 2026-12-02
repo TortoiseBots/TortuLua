@@ -1632,9 +1632,12 @@ size_t Engine::runEluHandlers(uint32_t event, std::vector<EventValue> const& arg
     std::vector<uint64_t> expired;
     // A positional-table argument can only be changed by the hooks that ask for the write-back (the spell target-select
     // events); every other event passes its arguments read-only and pays no vector copy.
+    bool const copyTables = writeBack && std::any_of(argsIn.begin(), argsIn.end(), [](EventValue const& value) {
+                               return std::holds_alternative<std::shared_ptr<EventList>>(value.v);
+                           });
     std::vector<EventValue> working;
     std::vector<EventValue> const* args = &argsIn;
-    if (writeBack)
+    if (copyTables)
     {
         working = argsIn;
         args = &working;
@@ -1679,7 +1682,7 @@ size_t Engine::runEluHandlers(uint32_t event, std::vector<EventValue> const& arg
             // (the docs' "modify targets table in place"). Nothing else is read back: every other argument is a value.
             std::vector<int> tableAt(args->size(), 0);
             int dupCount = 0;
-            if (writeBack)
+            if (copyTables)
                 for (size_t j = 0; j < args->size(); ++j)
                     if (std::holds_alternative<std::shared_ptr<EventList>>((*args)[j].v))
                     {
@@ -1781,7 +1784,7 @@ size_t Engine::runEluHandlers(uint32_t event, std::vector<EventValue> const& arg
         removeEluHandler(id);
     if (--_transientDepth == 0)
         _host.endLuaCall();   // the dispatch is over: its Spell/Aura objects are stale from here on
-    if (writeBack)
+    if (copyTables)
         *writeBack = std::move(working);
     out.calls = static_cast<uint32_t>(calls);
     return calls;
