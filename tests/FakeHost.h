@@ -512,6 +512,7 @@ public:
     };
     std::vector<VendorCall> vendorCalls;
     std::vector<uint32_t> activeEvents;
+    size_t activeEventReads = 0;   // activeGameEvents() calls: the C7 poll must not read an idle server's list
     std::vector<std::pair<uint32_t, bool>> startedEvents, stoppedEvents;
 
     bool guildByName(std::string const& name, fl::HandleData& out) override;
@@ -655,7 +656,11 @@ public:
                        uint32_t extendedCost) override;
     void vendorRemoveItem(uint32_t entry, uint32_t item) override;
     void vendorRemoveAllItems(uint32_t entry) override;
-    std::vector<uint32_t> activeGameEvents() override { return activeEvents; }
+    std::vector<uint32_t> activeGameEvents() override
+    {
+        ++activeEventReads;
+        return activeEvents;
+    }
     bool isGameEventActive(uint32_t id) override;
     void startGameEvent(uint32_t id, bool force) override { startedEvents.emplace_back(id, force); }
     void stopGameEvent(uint32_t id, bool force) override { stoppedEvents.emplace_back(id, force); }

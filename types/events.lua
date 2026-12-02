@@ -30,7 +30,7 @@ ServerEvents = {
     MAP_PLAYER_LEAVE = 22,
     ---world (continent) maps only; dungeons and raids need C11
     MAP_UPDATE = 23,
-    ---@deprecated needs core hook C8
+    ---interim: the core's ScriptName forever_lua_areatrigger
     TRIGGER_ON_TRIGGER = 24,
     WEATHER_CHANGE = 25,
     AUCTION_ADD = 26,
@@ -41,9 +41,9 @@ ServerEvents = {
     DELETE_CREATURE = 31,
     DELETE_GAMEOBJECT = 32,
     LUA_STATE_OPEN = 33,
-    ---@deprecated needs core hook C7
+    ---approximation: polled once per world tick
     GAME_EVENT_START = 34,
-    ---@deprecated needs core hook C7
+    ---approximation: polled once per world tick
     GAME_EVENT_STOP = 35,
 }
 
@@ -98,7 +98,7 @@ PlayerEvents = {
     RESURRECT = 36,
     ---@deprecated needs core hook C5
     LOOT_MONEY = 37,
-    ---@deprecated needs core hook C5
+    ---approximation: status NONE after a change; also fires for a quest a spell or script removes
     QUEST_ABANDON = 38,
     ---@deprecated needs core hook C5
     LEARN_TALENTS = 39,

@@ -973,3 +973,130 @@ TEST_CASE("pet add: a queued ADD with a Pet guid is delivered once on its own ma
     CHECK(ran == 0);
     CHECK(log.empty());
 }
+
+// C7 (0.1.40 approximation): GAME_EVENT_START/STOP come from a once-per-world-tick diff of the active event list.
+TEST_CASE("C7: game events are diffed from the polled active list, baseline first and ascending ids")
+{
+    HooksRig rig(kAllHooks);
+    rig.ok("log = {} "
+           "RegisterServerEvent(34, function(ev, id) log[#log+1] = 'start:' .. id end) "
+           "RegisterServerEvent(35, function(ev, id) log[#log+1] = 'stop:' .. id end)");
+    auto poll = [&] { return rig.router.pollGameEvents([&] { return rig.host.activeGameEvents(); }); };
+
+    rig.host.activeEvents = {5, 9};
+    CHECK(poll() == 0);                          // baseline: events already running fire nothing
+    CHECK(rig.host.activeEventReads == 1);
+    CHECK(rig.ok("return #log") == "0");
+
+    rig.host.activeEvents = {5, 7, 9, 11};       // two started
+    CHECK(poll() == 2);
+    CHECK(rig.ok("return table.concat(log, ',')") == "start:7,start:11");
+    CHECK(rig.host.activeEventReads == 2);
+
+    rig.host.activeEvents = {5, 11};             // two stopped, ascending id order
+    CHECK(poll() == 2);
+    CHECK(rig.ok("return table.concat(log, ',')") == "start:7,start:11,stop:7,stop:9");
+
+    CHECK(poll() == 0);                          // nothing changed
+    CHECK(rig.ok("return table.concat(log, ',')") == "start:7,start:11,stop:7,stop:9");
+}
+
+// C7: no handler means the core's list is never read, and removing the last handler drops the baseline (a new listener
+// does not get a burst of STARTs for the events that are already running).
+TEST_CASE("C7: the poll reads nothing without a handler and a re-added handler starts from a fresh baseline")
+{
+    HooksRig rig(kAllHooks);
+    auto poll = [&] { return rig.router.pollGameEvents([&] { return rig.host.activeGameEvents(); }); };
+    rig.host.activeEvents = {3, 4};
+    CHECK(poll() == 0);
+    CHECK(rig.host.activeEventReads == 0);       // nobody listens: no read
+
+    rig.ok("log = {} RegisterServerEvent(34, function(ev, id) log[#log+1] = 'start:' .. id end)");
+    CHECK(poll() == 0);                          // fresh baseline for the events running now
+    CHECK(rig.host.activeEventReads == 1);
+    CHECK(rig.ok("return #log") == "0");
+
+    rig.host.activeEvents = {3, 4, 8};
+    CHECK(poll() == 1);
+    CHECK(rig.ok("return table.concat(log, ',')") == "start:8");
+
+    rig.ok("ClearServerEvents(34)");
+    rig.host.activeEvents = {3, 4, 8, 9};
+    CHECK(poll() == 0);
+    CHECK(rig.host.activeEventReads == 2);       // the list is not read without a handler
+
+    rig.ok("log = {} RegisterServerEvent(35, function(ev, id) log[#log+1] = 'stop:' .. id end)");
+    CHECK(poll() == 0);                          // fresh baseline again: 3, 4, 8 and 9 are already running
+    CHECK(rig.ok("return #log") == "0");
+    rig.host.activeEvents = {3, 8, 9};
+    CHECK(poll() == 1);
+    CHECK(rig.ok("return table.concat(log, ',')") == "stop:4");
+}
+
+// C8 (0.1.40 interim): TRIGGER_ON_TRIGGER (server 24) through the area trigger ScriptName; a handler's true means the
+// core skips its default action.
+TEST_CASE("C8: TRIGGER_ON_TRIGGER fires (player, trigger id) and a true answer is honoured")
+{
+    HooksRig rig(kAllHooks);
+    fl::HandleData pl = FakeHost::player(11, 0, 0);
+    rig.host.add(pl, fl::ObjectInfo());
+    rig.ok("seen = nil "
+           "RegisterServerEvent(24, function(ev, player, id) seen = {ev, player:GetGUIDLow(), id} return true end)");
+    CHECK(rig.router.areaTrigger(std::nullopt, handle(pl), 4242));
+    CHECK(rig.ok("return table.concat(seen, ',')") == "24,11,4242");
+
+    rig.ok("ClearServerEvents(24)");
+    rig.ok("RegisterServerEvent(24, function(ev, player, id) return false end)");
+    CHECK_FALSE(rig.router.areaTrigger(std::nullopt, handle(pl), 4242));
+
+    rig.ok("ClearServerEvents(24)");
+    CHECK_FALSE(rig.router.areaTrigger(std::nullopt, handle(pl), 4242));
+}
+
+// QUEST_ABANDON (player 38, 0.1.40 approximation): the core's status pair fires 51 and 38 on a change to NONE, but a
+// reward reports REWARDED there even when GetQuestStatus reads NONE afterwards (repeatable, daily, dungeon-finder
+// quests are never marked rewarded server-side).
+TEST_CASE("QUEST_ABANDON: a change to NONE fires 38 and 51, a reward (and a repeatable reward reading NONE) does not")
+{
+    HooksRig rig(kAllHooks);
+    fl::HandleData pl = FakeHost::player(11, 0, 0);
+    rig.host.add(pl, fl::ObjectInfo());
+    rig.ok("log = {} "
+           "RegisterPlayerEvent(51, function(ev, p, id, status) log[#log+1] = 'status:' .. id .. ':' .. status end) "
+           "RegisterPlayerEvent(38, function(ev, p, id) log[#log+1] = 'abandon:' .. id end)");
+    auto change = [&](uint32_t quest, uint32_t status) {
+        rig.router.questStatusChanged(std::nullopt, handle(pl), quest, status);
+    };
+    auto pair = [&](uint32_t quest, uint32_t oldStatus, uint32_t newStatus) {
+        rig.router.questAbandoned(std::nullopt, handle(pl), quest, oldStatus, newStatus);
+    };
+
+    // Incomplete, then the abandon: the core's two callbacks for one change.
+    change(77, 2);
+    pair(77, 2, 0);
+    CHECK(rig.ok("return table.concat(log, ',')") == "status:77:2,abandon:77");
+
+    // A reward: the 4-argument notification says REWARDED.
+    rig.ok("log = {}");
+    change(78, 4);
+    pair(78, 2, 4);
+    CHECK(rig.ok("return table.concat(log, ',')") == "status:78:4");
+
+    // A repeatable/daily reward: GetQuestStatus reads NONE after it, while the 4-argument call says REWARDED.
+    rig.ok("log = {}");
+    change(79, 0);
+    pair(79, 2, 4);
+    CHECK(rig.ok("return table.concat(log, ',')") == "status:79:0");
+
+    // A quest removed by a spell, a GM command or a script: a real status change to NONE, and it fires (documented).
+    rig.ok("log = {}");
+    change(80, 0);
+    pair(80, 3, 0);
+    CHECK(rig.ok("return table.concat(log, ',')") == "status:80:0,abandon:80");
+
+    // No listener: nothing runs, nothing is logged.
+    rig.ok("ClearPlayerEvents(38) ClearPlayerEvents(51) log = {}");
+    change(81, 2);
+    pair(81, 2, 0);
+    CHECK(rig.ok("return #log") == "0");
+}

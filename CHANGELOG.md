@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+* **Three approximations on the 0.1.40 core (part of #18):** server `GAME_EVENT_START`/`GAME_EVENT_STOP` (34/35) are
+  diffed from the active game-event list once per world tick (a change fires up to one tick later; a start and a stop
+  inside one tick fire nothing; the list is read only while a handler listens); player `QUEST_ABANDON` (38) fires when
+  the core's 4-argument quest status notification writes `NONE` over a non-`NONE` status (a reward is reported as
+  `REWARDED` there, so repeatable, daily and dungeon-finder turn-ins do not fire it; a spell/GM/script removal does);
+  server `TRIGGER_ON_TRIGGER` (24) is interim on an `AreaTriggerScript` named `forever_lua_areatrigger`, so it reaches
+  only triggers whose `areatrigger_scripts` row names it, and a handler's `true` skips the core's default. The new
+  "implemented (approximation)" status and the per-event limits are in `docs/COVERAGE.md`, the event type hints and
+  `knowledge/modes/eluna-mode.md`.
+
 * **Chat events on the core's own hook:** player `CHAT`, `WHISPER`, `GROUP_CHAT`, `GUILD_CHAT` and `CHANNEL_CHAT`
   (18-22) are implemented on both supported cores from `PlayerScript::OnChat`; a changed message is written back.
   A returned `false` cannot block the message: the core's hook is void, and the engine logs that gap once per event.

@@ -403,11 +403,10 @@ char const* hookGapFor(fl::Config const& cfg, fl::EluKind kind, uint32_t event)
         case fl::EluKind::Server:
             switch (event)
             {
-                case 24: return "C8";
+                // 24 (TRIGGER_ON_TRIGGER), 34 and 35 (GAME_EVENT_START/STOP) fire through the approximations below
+                // (approximationNoteFor): the area trigger ScriptName, and the once-per-tick poll of the active list.
                 case 31: return c1 ? nullptr : "C1";
                 case 32: return c2 ? nullptr : "C2";
-                case 34:
-                case 35: return "C7";
                 default: return nullptr;
             }
         case fl::EluKind::Player:
@@ -416,6 +415,7 @@ char const* hookGapFor(fl::Config const& cfg, fl::EluKind kind, uint32_t event)
                 case 42: return fl::hasCoreHook(cfg, fl::CoreHook::PlayerCommand) ? nullptr : "C4";
                 // 18-22 (CHAT, WHISPER, GROUP_CHAT, GUILD_CHAT, CHANNEL_CHAT) are fired by PlayerScript::OnChat in both
                 // supported cores. The hook is void: a handler's false cannot block the message (EluHooks logs that gap).
+                // 38 (QUEST_ABANDON) fires from PlayerScript::OnQuestStatusChange's status pair (approximationNoteFor).
                 case 23:
                 case 29:
                 case 31:
@@ -423,7 +423,6 @@ char const* hookGapFor(fl::Config const& cfg, fl::EluKind kind, uint32_t event)
                 case 34:
                 case 36:
                 case 37:
-                case 38:
                 case 39:
                 case 40:
                 case 41:
@@ -485,6 +484,19 @@ char const* classicStubFor(fl::EluKind kind, uint32_t event)
         return event == 45 ? "no achievements on Classic 1.60" : "no dungeon finder on Classic 1.60";
     return nullptr;
 }
+
+// The events the engine does fire without a core hook, with the limits a script sees; the coverage report and the
+// once-per-event log line both come from here. The status names ("interim:" / "approximation:") are the report's.
+char const* approximationNoteFor(fl::EluKind kind, uint32_t event)
+{
+    if (kind == fl::EluKind::Server && event == 24)
+        return "interim: the core's ScriptName forever_lua_areatrigger";
+    if (kind == fl::EluKind::Server && (event == 34 || event == 35))
+        return "approximation: polled once per world tick";
+    if (kind == fl::EluKind::Player && event == 38)
+        return "approximation: status NONE after a change; also fires for a quest a spell or script removes";
+    return nullptr;
+}
 }  // namespace
 
 void noteEventGaps(lua_State* L, fl::EluKind kind, uint32_t event)
@@ -508,6 +520,15 @@ void noteEventGaps(lua_State* L, fl::EluKind kind, uint32_t event)
                     : std::string();
             eng(L).host().log(fl::LogLevel::Warn, std::string("event ") + fl::eluKindName(kind) + " " + name +
                                                        " needs core hook " + hook + interim);
+        }
+    }
+    if (char const* note = approximationNoteFor(kind, event))
+    {
+        if (eng(L).noteHookGap("elu-approx-" + family + "-" + std::to_string(event)))
+        {
+            std::string name = fl::eluEventSpec(kind, event) ? fl::eluEventSpec(kind, event)->name : "?";
+            eng(L).host().log(fl::LogLevel::Warn,
+                              std::string("event ") + fl::eluKindName(kind) + " " + name + " " + note);
         }
     }
     if (kind == fl::EluKind::Creature || kind == fl::EluKind::GameObject)

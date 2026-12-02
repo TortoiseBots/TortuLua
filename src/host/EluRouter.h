@@ -135,6 +135,27 @@ public:
     // docs: on_command (event, player, command); false = the script handled it and the core stops.
     fl::EventResult playerCommand(std::optional<MapKey> scope, fl::EventValue player, std::string const& command) const;
 
+    // ---- the 0.1.40 approximations: C7 polling, QUEST_ABANDON, C8 area trigger ----
+    // One world tick of the polled game events. `active` reads the core's active event ids; it is called only while a
+    // handler for GAME_EVENT_START (34) or GAME_EVENT_STOP (35) is registered, so an idle server never touches the
+    // core's list. The world state keeps the last list and diffs it (Engine::pollGameEvents). Returns events fired.
+    size_t pollGameEvents(std::function<std::vector<uint32_t>()> const& active) const;
+    // TRIGGER_ON_TRIGGER (server 24): the area trigger ScriptName's OnTrigger on the map thread that handles
+    // CMSG_AREA_TRIGGER. The fire is synchronous in the state that owns the handler, inside the player's map scope,
+    // so the handler's true is the core's "handled": skip the default (quest credit, tavern rest, criteria).
+    bool areaTrigger(std::optional<MapKey> scope, fl::EventValue player, uint32_t triggerId) const;
+    // QUEST_STATUS_CHANGED (51) from the core's OnQuestStatusChange(Player*, uint32): `status` is what
+    // Player::GetQuestStatus answers after the change.
+    fl::EventResult questStatusChanged(std::optional<MapKey> scope, fl::EventValue player, uint32_t questId,
+                                       uint32_t status) const;
+    // QUEST_ABANDON (38) from the core's OnQuestStatusChange(Player*, Quest*, oldStatus, newStatus): the status went
+    // from a non-NONE one to NONE. The core reports a reward as REWARDED there, even when GetQuestStatus reads NONE
+    // afterwards (repeatable, daily and dungeon-finder quests are never marked rewarded server-side), so a reward is
+    // never taken for an abandon. A spell, a GM command or a script that removes a quest reads NONE and does fire:
+    // the documented approximation.
+    fl::EventResult questAbandoned(std::optional<MapKey> scope, fl::EventValue player, uint32_t questId,
+                                   uint32_t oldStatus, uint32_t newStatus) const;
+
     // ---- items ----
     // ITEM USE (2) then the item gossip HELLO (1). True = cancel the spell cast (the item event returned false, or the
     // gossip hello did: docs "for item gossip, returning false also stops the spell cast").

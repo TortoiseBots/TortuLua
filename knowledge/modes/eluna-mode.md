@@ -33,6 +33,12 @@ Chat is not a hook-gated family: `PlayerScript::OnChat` exists in both supported
 
 The remaining AI-only events (creature `RESET` (23), `TARGET_DIED`, waypoints, damage, summons; gameobject `AIUPDATE`/`SPAWN`/`QUEST_*`; item quest/expire/remove) still need the template `ScriptName = 'forever_lua'`, `'forever_lua_gameobject'` or `'forever_lua_item'`.
 
+Three events fire without a core hook, through a derived path (COVERAGE marks them "implemented (approximation)"; the engine logs the limit once per event):
+
+- **server `TRIGGER_ON_TRIGGER` (24)** is interim on the core's `AreaTriggerScript`: it reaches only triggers whose `areatrigger_scripts` row names `forever_lua_areatrigger`, e.g. `INSERT INTO areatrigger_scripts (entry, ScriptName) VALUES (1234, 'forever_lua_areatrigger');`. The module ships no such SQL, and a row replaces the trigger's own core script, so never add one for a trigger that already has a script. The handler gets `(event, player, trigger_id)`; `true` means the core skips its default (quest credit, tavern rest, criteria). Leaving a trigger fires nothing (Eluna has no leave event).
+- **server `GAME_EVENT_START` / `GAME_EVENT_STOP` (34/35)** are polled from the core's active-event list once per world tick: a change fires up to one tick later, an event started and stopped inside one tick fires nothing, and events already running when the first handler registers do not fire `START`. The list is not read while nobody listens.
+- **player `QUEST_ABANDON` (38)** is a status change to `NONE` reported by the core's 4-argument `OnQuestStatusChange`; a reward is reported as `REWARDED` there, so a repeatable, daily or dungeon-finder turn-in (whose status reads `NONE` afterwards) never fires it. As the documented approximation, a quest removed by a spell effect, a GM command or a script's `SetQuestStatus` also fires it.
+
 Shutdown on 0.1.40: the core logs players out before `OnShutdown`, so player `LOGOUT` handlers run during shutdown, and server `SHUTDOWN` (15) sees no players.
 
 Related: [Limits and Core Gaps](../architecture/limits.md), [Bot API](bot-api.md), [Build and Test](../operations/build-and-test.md).

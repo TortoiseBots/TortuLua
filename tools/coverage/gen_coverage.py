@@ -722,7 +722,8 @@ def eval_segment(items, i, ev):
 
 
 class EventNotes:
-    """The per-event notes of the engine: hookGapFor and classicStubFor of src/engine/elu/EluCommon.cpp."""
+    """The per-event notes of the engine: hookGapFor, approximationNoteFor and classicStubFor of
+    src/engine/elu/EluCommon.cpp."""
 
     def __init__(self, fns):
         body = fns.get("hookGapFor")
@@ -744,6 +745,10 @@ class EventNotes:
         if self.classic_body is None:
             raise ParseError("classicStubFor() not found in EluCommon.cpp")
         self.classic_items, _ = parse_items(tokens(self.classic_body + "}"), 0)
+        approx_body = fns.get("approximationNoteFor")
+        if approx_body is None:
+            raise ParseError("approximationNoteFor() not found in EluCommon.cpp")
+        self.approx_items, _ = parse_items(tokens(approx_body + "}"), 0)
         notes = fns.get("noteEventGaps")
         if notes is None:
             raise ParseError("noteEventGaps() not found in EluCommon.cpp")
@@ -782,6 +787,12 @@ class EventNotes:
     def classic(self, kind, event):
         ev = NoteEval(self.conds, kind, event)
         value, _ = eval_segment(self.classic_items, 0, ev)
+        return value if isinstance(value, str) else None
+
+    def approximation(self, kind, event):
+        """The note of an event the engine fires without a core hook ("interim: ..." or "approximation: ...")."""
+        ev = NoteEval(self.conds, kind, event)
+        value, _ = eval_segment(self.approx_items, 0, ev)
         return value if isinstance(value, str) else None
 
 
@@ -981,6 +992,12 @@ class Coverage:
         if classic:
             return {"status": "stub", "name": name,
                     "note": f"stub: not available ({classic})", "requires": None}
+        approx = notes.approximation(kind, event_id)
+        if approx:
+            # "interim:" is a ScriptName binding that works today; "approximation:" is derived (a poll or a status
+            # pair). Both count as implemented; the note carries the limit.
+            return {"status": "implemented" if approx.startswith("interim:") else "approximation",
+                    "name": name, "note": approx, "requires": None}
         if gap and not conditional:
             return {"status": "stub", "name": name,
                     "note": f"stub: needs core hook {gap}", "requires": gap}
@@ -1110,8 +1127,11 @@ class Coverage:
             "C5-C14 have no core hook on this pin, with one exception: C11's CREATURE_CREATE and GAMEOBJECT_CREATE on "
             "dungeon and raid maps are forwarded from the C1/C2 add hooks.",
             "",
-            "Status legend: **implemented** = registered and works; **stub** = the call or the registration raises the "
-            "documented error (`not available on Classic 1.60`, `not available on this core`, `needs core hook Cn`); "
+            "Status legend: **implemented** = registered and works; **implemented (approximation)** = registered and "
+            "fires through a derived path, with the limits named in the Note (a once-per-tick poll of the game-event "
+            "list, an area trigger ScriptName, a quest status that reads NONE); **stub** = the call or the registration "
+            "raises the documented error (`not available on Classic 1.60`, `not available on this core`, "
+            "`needs core hook Cn`); "
             "**missing** = documented and not in the engine; **extra** = in the engine and not in the documented API "
             "(our extensions, the Lua sandbox).",
             "",
@@ -1178,9 +1198,9 @@ class Coverage:
                 "the section 7 stubs of `addStubMethod` and the core stubs of `addCoreStubMethod`; inheritance from the "
                 "`createClass` calls.",
                 "* Events: the `SpecRow` tables of `EluAlias.cpp`, joined to the families by `eluEventSpec`; the hook "
-                "note comes from `hookGapFor` and the Classic-era note from `classicStubFor` (`EluCommon.cpp`), "
-                "evaluated for the pinned core (ForeverCore 0.1.40: C1-C4 present, C5-C14 absent except the C11 create "
-                "events forwarded from C1/C2).",
+                "note comes from `hookGapFor`, the derived-path note from `approximationNoteFor` and the Classic-era "
+                "note from `classicStubFor` (`EluCommon.cpp`), evaluated for the pinned core (ForeverCore 0.1.40: "
+                "C1-C4 present, C5-C14 absent except the C11 create events forwarded from C1/C2).",
                 "* Stub detection: the registered C++ function (or the single function it only forwards to) raises "
                 "`not available on Classic 1.60`, `needs core hook Cn` or `not available on this server`; a name "
                 "registered with `addCoreStubMethod` or raising `not available on this core` is a core stub.", ""]
@@ -1188,8 +1208,8 @@ class Coverage:
 
 
 def cell_status(status):
-    return {"implemented": "implemented", "stub": "**stub**", "missing": "**missing**",
-            "extra": "extra"}.get(status, status)
+    return {"implemented": "implemented", "approximation": "implemented (approximation)", "stub": "**stub**",
+            "missing": "**missing**", "extra": "extra"}.get(status, status)
 
 
 def surface(js):

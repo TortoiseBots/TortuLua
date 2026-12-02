@@ -16,6 +16,8 @@
 #include "Chat.h"
 #include "Creature.h"
 #include "CreatureAI.h"
+#include "DB2Structure.h"
+#include "GameEventMgr.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
 #include "Group.h"
@@ -435,9 +437,23 @@ public:
 
     void OnQuestStatusChange(Player* player, uint32 questId) override
     {
-        if (listening(EluKind::Player, 0, 51))
-            fireP(player, 51,
-                 {obj(player), num(questId), num(player ? player->GetQuestStatus(questId) : 0)});
+        if (!player || !listening(EluKind::Player, 0, 51))
+            return;
+        router().questStatusChanged(playerMap(player), obj(player), questId, player->GetQuestStatus(questId));
+    }
+
+    // QUEST_ABANDON (38, approximation). Both supported cores call this overload right after the 2-argument one at every
+    // site, and it carries the status the core wrote. A reward passes REWARDED even when the status reads NONE after it
+    // (a repeatable, daily or dungeon-finder quest is never marked rewarded server-side), so the reward paths
+    // (Player::RewardQuest, Player::SkipQuests) never look like an abandon. A status change to NONE from a non-NONE one
+    // is the abandon (QuestHandler.cpp HandleQuestLogRemoveQuest) and, as the documented approximation, also a quest a
+    // spell effect (SpellEffects quest removal), the GM command (cs_quest) or a script's SetQuestStatus removes.
+    void OnQuestStatusChange(Player* player, Quest const* quest, QuestStatus oldStatus, QuestStatus newStatus) override
+    {
+        if (!player || !quest || !listening(EluKind::Player, 0, 38))
+            return;
+        router().questAbandoned(playerMap(player), obj(player), quest->GetQuestId(), static_cast<uint32>(oldStatus),
+                                static_cast<uint32>(newStatus));
     }
 
 #if FL_CORE_HOOK_C3_GOSSIP
@@ -1083,6 +1099,15 @@ public:
                             "map did not update in time)", k.map, k.instance, n);
             });
         }
+        // C7 (approximation, server 34/35): the active game-event list is polled once per world tick and diffed; a
+        // change fires up to one tick late, and an event started and stopped inside one tick fires nothing. The list is
+        // read only while a handler for GAME_EVENT_START/STOP is registered.
+        router().pollGameEvents([] {
+            std::vector<uint32_t> active;
+            for (uint16 id : sGameEventMgr->GetActiveEventList())
+                active.push_back(id);
+            return active;
+        });
         if (listening(EluKind::Server, 0, 13))
             fire(EluKind::Server, 0, 13, {num(diff)});
     }
@@ -1180,6 +1205,25 @@ public:
             fire(EluKind::Server, 0, 25, {num(weather ? weather->GetZone() : 0), num(state), dbl(grade)});
     }
 };
+
+// C8 (interim, server 24 TRIGGER_ON_TRIGGER). ForeverCore binds an AreaTriggerScript by the trigger's
+// areatrigger_scripts row (ScriptMgr::OnAreaTrigger), so Lua reaches only the triggers whose row names this class; the
+// module ships no SQL that writes that table, because such a row would take the trigger from its own core script.
+// OnTrigger runs on the map thread that handles CMSG_AREA_TRIGGER (a PROCESS_INPLACE opcode). The fire is synchronous
+// in the state that owns the handler, inside the player's map scope (the same rule as the chat packet handlers), so the
+// handler's true is returned to the core and skips its default action (quest credit, tavern rest, criteria).
+// OnExit fires nothing: the Eluna event table has no leave event.
+class forever_lua_areatrigger : public AreaTriggerScript
+{
+public:
+    forever_lua_areatrigger() : AreaTriggerScript("forever_lua_areatrigger") { }
+    bool OnTrigger(Player* player, AreaTriggerEntry const* trigger) override
+    {
+        if (!player || !trigger || !listening(EluKind::Server, 0, 24))
+            return false;
+        return router().areaTrigger(playerMap(player), obj(player), trigger->ID);
+    }
+};
 }  // namespace
 
 void AddSC_forever_lua_social();
@@ -1197,6 +1241,7 @@ void AddSC_forever_lua_eluna()
     new forever_lua_server_socket_elu();
     new forever_lua_addon_elu();
     new forever_lua_weather_elu();
+    new forever_lua_areatrigger();   // C8: server 24, for triggers whose areatrigger_scripts row names it
 #if FL_CORE_HOOK_C1
     new forever_lua_all_creature_elu();
 #endif

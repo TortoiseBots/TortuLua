@@ -405,6 +405,12 @@ public:
     EventResult emitEluna(EluKind kind, uint32_t entry, uint32_t event, std::vector<EventValue> const& args);
     EventResult emitElunaUnique(EluKind kind, Guid const& guid, uint32_t instance, uint32_t event,
                                 std::vector<EventValue> const& args);
+    // C7 (server 34/35, approximation): one world tick of the polled game events. The first call only records the list
+    // (baseline: nothing fires); afterwards one GAME_EVENT_START (34) per id added and one GAME_EVENT_STOP (35) per id
+    // removed fire, in ascending id order, each with the event id as its only argument. A start and a stop inside one
+    // tick fire nothing. The baseline is dropped with the last server 34/35 handler (removeEluHandler), so the next
+    // listener starts with a fresh baseline instead of a burst of STARTs for the events already running.
+    size_t pollGameEvents(std::vector<uint32_t> const& active);
 
     // CreateLuaEvent / WorldObject:RegisterEvent. `ref` is the Lua callback (owned). delayMin == delayMax: fixed.
     uint64_t addLuaEvent(int ref, uint64_t delayMin, uint64_t delayMax, uint32_t repeats,
@@ -616,6 +622,10 @@ private:
     std::map<uint64_t, uint64_t> _eluTimerByTimerId;            // Timers id -> public event id
     uint64_t _nextEluHandlerId = 1;
     uint64_t _nextEluTimerId = 1;
+    // C7: the last polled active game-event list (34/35 fire from its diff). `_gameEventBaseline` is false until the
+    // first poll after the last 34/35 handler went away: that poll only records the list.
+    std::set<uint32_t> _gameEvents;
+    bool _gameEventBaseline = false;
     uint32_t _rng = 0x9e3779b9u;
     std::deque<ScriptError> _errorRing;
     mutable std::recursive_mutex _luaMutex;                  // eluna mode: every Lua call holds it

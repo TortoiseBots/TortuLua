@@ -210,6 +210,42 @@ EventResult EluRouter::playerCommand(std::optional<MapKey> scope, EventValue pla
     return fireIn(scope, EluKind::Player, 0, 42, {std::move(player), EventValue(command)});
 }
 
+size_t EluRouter::pollGameEvents(std::function<std::vector<uint32_t>()> const& active) const
+{
+    std::shared_ptr<fl::Engine> e = engine(EluKind::Server, std::nullopt);
+    if (!e)
+        return 0;
+    if (!e->listeningEluna(EluKind::Server, 0, 34) && !e->listeningEluna(EluKind::Server, 0, 35))
+        return 0;
+    return e->pollGameEvents(active());
+}
+
+bool EluRouter::areaTrigger(std::optional<MapKey> scope, EventValue player, uint32_t triggerId) const
+{
+    // docs: on_trigger (event, player, trigger id); StopOnTrue: true = handled, the core skips its default.
+    return fireIn(scope, EluKind::Server, 0, 24,
+                  {std::move(player), EventValue(static_cast<int64_t>(triggerId))}).handled;
+}
+
+EventResult EluRouter::questStatusChanged(std::optional<MapKey> scope, EventValue player, uint32_t questId,
+                                          uint32_t status) const
+{
+    return fireIn(scope, EluKind::Player, 0, 51,
+                  {std::move(player), EventValue(static_cast<int64_t>(questId)),
+                   EventValue(static_cast<int64_t>(status))});
+}
+
+EventResult EluRouter::questAbandoned(std::optional<MapKey> scope, EventValue player, uint32_t questId,
+                                      uint32_t oldStatus, uint32_t newStatus) const
+{
+    // QUEST_STATUS_NONE is 0 in both supported cores. A change to NONE from a non-NONE status is an abandon or a
+    // removal; the core's reward notification passes REWARDED here, so a repeatable/daily reward that reads NONE
+    // afterwards never reaches this branch.
+    if (newStatus != 0 || oldStatus == 0)
+        return EventResult();
+    return fireIn(scope, EluKind::Player, 0, 38, {std::move(player), EventValue(static_cast<int64_t>(questId))});
+}
+
 bool EluRouter::listeningMap(uint32_t mapId, uint32_t instanceId, bool instanced, uint32_t event,
                              uint32_t serverEvent) const
 {

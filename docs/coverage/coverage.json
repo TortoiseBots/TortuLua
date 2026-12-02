@@ -5178,10 +5178,10 @@
     "note": "world (continent) maps only; dungeons and raids need C11"
    },
    "24": {
-    "status": "stub",
+    "status": "implemented",
     "name": "TRIGGER_ON_TRIGGER",
-    "note": "stub: needs core hook C8",
-    "requires": "C8"
+    "note": "interim: the core's ScriptName forever_lua_areatrigger",
+    "requires": null
    },
    "25": {
     "status": "implemented",
@@ -5229,16 +5229,16 @@
     "requires": null
    },
    "34": {
-    "status": "stub",
+    "status": "approximation",
     "name": "GAME_EVENT_START",
-    "note": "stub: needs core hook C7",
-    "requires": "C7"
+    "note": "approximation: polled once per world tick",
+    "requires": null
    },
    "35": {
-    "status": "stub",
+    "status": "approximation",
     "name": "GAME_EVENT_STOP",
-    "note": "stub: needs core hook C7",
-    "requires": "C7"
+    "note": "approximation: polled once per world tick",
+    "requires": null
    }
   },
   "player": {
@@ -5440,10 +5440,10 @@
     "requires": "C5"
    },
    "38": {
-    "status": "stub",
+    "status": "approximation",
     "name": "QUEST_ABANDON",
-    "note": "stub: needs core hook C5",
-    "requires": "C5"
+    "note": "approximation: status NONE after a change; also fires for a quest a spell or script removes",
+    "requires": null
    },
    "39": {
     "status": "stub",
