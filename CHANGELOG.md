@@ -12,6 +12,18 @@
   (the core reuses freed ids, including for a later run of the same dungeon, so a handler that keeps per-run state
   re-registers each run and clears it with `ClearInstanceEvents`). `LOAD`, `CHECK_ENCOUNTER` and an instance map's
   `INITIALIZE`/`UPDATE`/`PLAYER_ENTER` still need core hook C11.
+
+* **Bot players resolve like any other player:** the player-map table the access checks read is rebuilt every tick from
+  both the core's world session list and the object accessor's player store. A bot player's session is kept by the bot
+  module, never by the world session list, so a table built from the session list alone dropped every bot each tick and
+  refused its handle as `Player no longer exists`; an event that passes a bot player (login, kill, use, gossip, group)
+  now answers `GetName`, `GetLevel` and the other methods like a human's (#24).
+
+* **Live selftest scripts for rows R4, R5, R6 and R8:** creature gossip with two options and a code box (plus
+  world-database setup and teardown SQL for creature 90001), packet and battleground events, item use and item gossip
+  select on a Hearthstone, and the bot API snapshot; `scripts/selftest/README.md` gives the setup and the expected
+  PASS/FAIL log lines.
+
 * **Native creature and game object events on ForeverCore 0.1.40:** the C1-C4 core hooks are detected on the pinned
   core (detection mask 127), so creature `ADD`/`REMOVE`/`ENTER_COMBAT`/`LEAVE_COMBAT`/`DIED`/`SPAWN`, game object
   `ADD`/`REMOVE`/`USE`, global item use, player gossip and player `COMMAND` fire without a template `ScriptName`.
