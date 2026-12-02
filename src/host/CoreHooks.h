@@ -127,6 +127,16 @@ public:
     bool itemUse(std::optional<MapKey> scope, uint32_t entry, fl::EventValue player, fl::EventValue item,
                  fl::EventValue target) const;
 
+    // C11: OnInstanceMapLoad (ForeverCore 0.1.41). The docs' LOAD event for the Map family (every instance of the map)
+    // and the Instance family (that instance), in the map's scope, one update after the core created it. The instance
+    // save data (or nil) is the docs' instance_data argument: this core has no generic InstanceData table, and the hook
+    // hands the raw save payload. No return value.
+    void instanceLoaded(uint32_t mapId, uint32_t instanceId, std::optional<std::string> const& saveData) const;
+    // C11: OnInstanceEncounterCheck. True = an encounter is running (a handler returned true); false leaves the core's
+    // answer (the instance script's own state, when there is one) untouched. Called on the thread that asks, so it never
+    // queues: a hook that waited for the next world update could not answer.
+    bool instanceEncounter(uint32_t mapId, uint32_t instanceId) const;
+
 private:
     bool has(fl::CoreHook hook) const;
     void object(HookWhen when, fl::EluKind kind, Subject const& me, uint32_t event, std::vector<fl::EventValue> args,

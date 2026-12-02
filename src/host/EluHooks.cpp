@@ -1096,6 +1096,26 @@ public:
         if (listening(EluKind::Server, 0, 15))
             fire(EluKind::Server, 0, 15, {});
     }
+#if FL_CORE_HOOK_INSTANCE_HOOKS
+    // C11 (ForeverCore 0.1.41): an instance map is loaded without a database-bound InstanceMapScript. The core calls
+    // this once, after the instance data was created or loaded, with the registry lock released; the LOAD event and its
+    // save payload are queued for the world update (no Lua runs in the hook).
+    void OnInstanceMapLoad(InstanceMap* map, char const* saveData) override
+    {
+        if (!map)
+            return;
+        std::optional<std::string> data;
+        if (saveData)
+            data = std::string(saveData);
+        hooks().instanceLoaded(map->GetId(), map->GetInstanceId(), data);
+    }
+    // The core asks whether an encounter is running; true = yes. The answer ORs with the instance script's own state, so
+    // a false (no handler, or no handler said true) keeps the core's behaviour exactly.
+    bool OnInstanceEncounterCheck(InstanceMap* map) override
+    {
+        return map && hooks().instanceEncounter(map->GetId(), map->GetInstanceId());
+    }
+#endif
 };
 
 class forever_lua_server_socket_elu : public ServerScript

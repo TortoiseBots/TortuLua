@@ -443,7 +443,7 @@ constexpr SpecRow kMap[] = {
     {4, {"PLAYER_ENTER", EluReturn::None}},
     {5, {"CREATURE_CREATE", EluReturn::None}},
     {6, {"GAMEOBJECT_CREATE", EluReturn::None}},
-    {7, {"CHECK_ENCOUNTER", EluReturn::None}},
+    {7, {"CHECK_ENCOUNTER", EluReturn::StopOnTrue}},
 };
 
 // RegisterPacketEvent: read-only copies of the core's packets (E5).
@@ -476,27 +476,29 @@ constexpr SpecRow kBattleGround[] = {
 
 // RegisterSpellEvent: the 23 documented names from docs/coverage/eluna-documented-api.json (no id table in the spec).
 constexpr SpecRow kSpell[] = {
+    // The docs' "can return ..." comments (Global/RegisterSpellEvent): the events that override more than one value use
+    // EluReturn::Values, and the target-select events change their targets table in place.
     {1, {"CAST", EluReturn::None}},
-    {2, {"AURA_APPLICATION", EluReturn::None}},
+    {2, {"AURA_APPLICATION", EluReturn::StopOnTrue}},   // true prevents the application
     {3, {"DISPEL", EluReturn::None}},
-    {4, {"PERIODIC_TICK", EluReturn::None}},
+    {4, {"PERIODIC_TICK", EluReturn::StopOnTrue}},      // true prevents the tick
     {5, {"PERIODIC_UPDATE", EluReturn::None}},
-    {6, {"AURA_CALC_AMOUNT", EluReturn::None}},
-    {7, {"CALC_PERIODIC", EluReturn::None}},
-    {8, {"CHECK_PROC", EluReturn::None}},
-    {9, {"PROC", EluReturn::None}},
-    {10, {"CHECK_CAST", EluReturn::None}},
+    {6, {"AURA_CALC_AMOUNT", EluReturn::Values}},       // amount, canBeRecalculated
+    {7, {"CALC_PERIODIC", EluReturn::Values}},          // isPeriodic, amplitude
+    {8, {"CHECK_PROC", EluReturn::CancelOnFalse}},      // false prevents the proc
+    {9, {"PROC", EluReturn::StopOnTrue}},               // true prevents default proc handling
+    {10, {"CHECK_CAST", EluReturn::ValueOnFirst}},      // SpellCastResult
     {11, {"BEFORE_CAST", EluReturn::None}},
     {12, {"AFTER_CAST", EluReturn::None}},
-    {13, {"OBJECT_AREA_TARGET", EluReturn::None}},
+    {13, {"OBJECT_AREA_TARGET", EluReturn::None}},      // targets table in place
     {14, {"OBJECT_TARGET", EluReturn::None}},
-    {15, {"DEST_TARGET", EluReturn::None}},
-    {16, {"EFFECT_LAUNCH", EluReturn::None}},
-    {17, {"EFFECT_LAUNCH_TARGET", EluReturn::None}},
-    {18, {"EFFECT_CALC_ABSORB", EluReturn::None}},
-    {19, {"EFFECT_HIT", EluReturn::None}},
+    {15, {"DEST_TARGET", EluReturn::Values}},           // mapId, x, y, z, orientation
+    {16, {"EFFECT_LAUNCH", EluReturn::StopOnTrue}},     // true prevents the default launch
+    {17, {"EFFECT_LAUNCH_TARGET", EluReturn::StopOnTrue}},
+    {18, {"EFFECT_CALC_ABSORB", EluReturn::Values}},    // resistAmount, absorbAmount
+    {19, {"EFFECT_HIT", EluReturn::StopOnTrue}},        // true prevents the default hit
     {20, {"BEFORE_HIT", EluReturn::None}},
-    {21, {"EFFECT_HIT_TARGET", EluReturn::None}},
+    {21, {"EFFECT_HIT_TARGET", EluReturn::StopOnTrue}},
     {22, {"HIT", EluReturn::None}},
     {23, {"AFTER_HIT", EluReturn::None}},
 };

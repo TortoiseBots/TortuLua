@@ -1,6 +1,7 @@
 #include "CoreHooks.h"
 
 #include <cctype>
+#include <chrono>
 #include <utility>
 
 namespace flh
@@ -292,5 +293,59 @@ bool HookDispatch::itemUse(std::optional<MapKey> scope, uint32_t entry, EventVal
     if (!has(fl::CoreHook::ItemUse))
         return false;
     return _router.itemUse(scope, entry, std::move(player), std::move(item), std::move(target));
+}
+
+namespace
+{
+uint64_t steadyNowMs()
+{
+    return uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+}  // namespace
+
+void HookDispatch::instanceLoaded(uint32_t mapId, uint32_t instanceId, std::optional<std::string> const& saveData) const
+{
+    if (!has(fl::CoreHook::InstanceHooks))
+        return;
+    MapKey const key{mapId, instanceId};
+    // docs: (event, instance_data, map). This core has no generic instance data table; the hook's save payload is the
+    // docs' instance_data (nil for a fresh instance).
+    std::vector<EventValue> args{EventValue(), mapArgument(key)};
+    if (saveData)
+        args[0] = EventValue(*saveData);
+    std::vector<DeferredEvent> parts;
+    auto part = [&](EluKind kind, uint32_t entry) {
+        DeferredEvent ev;
+        ev.kind = kind;
+        ev.entry = entry;
+        ev.event = 2;   // LOAD
+        ev.args = args;
+        return ev;
+    };
+    if (_router.listening(EluKind::Map, mapId, 2, key))
+        parts.push_back(part(EluKind::Map, mapId));
+    if (_router.listening(EluKind::Instance, instanceId, 2, key))
+        parts.push_back(part(EluKind::Instance, instanceId));
+    if (parts.empty())
+        return;
+    // The hook runs on the world thread that created the map, inside MapManager::CreateMap: queue it, never run Lua
+    // there. The world update (a map without a state of its own: every dungeon and raid) drains it.
+    DeferredEvent main = std::move(parts.front());
+    parts.erase(parts.begin());
+    _router.queueHook(false, key, steadyNowMs(), main.kind, main.entry, main.event, std::move(main.args), std::nullopt,
+                      false, false, std::move(parts));
+}
+
+bool HookDispatch::instanceEncounter(uint32_t mapId, uint32_t instanceId) const
+{
+    if (!has(fl::CoreHook::InstanceHooks))
+        return false;
+    MapKey const key{mapId, instanceId};
+    if (!_router.listeningMap(mapId, instanceId, true, 7, 0))
+        return false;
+    // docs: (event, instance_data, map); true = the encounter is in progress. CHECK_ENCOUNTER must answer now, so it is
+    // the one hook event that does not wait for a drain. The core ORs this with the instance script's own answer.
+    return _router.mapEvent(mapId, instanceId, true, 7, 0, {EventValue(), mapArgument(key)}).handled;
 }
 }  // namespace flh

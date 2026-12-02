@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+* **Instance LOAD and CHECK_ENCOUNTER (C11, ForeverCore 0.1.41):** `RegisterMapEvent(map_id, 2|7, fn)` on a dungeon or
+  raid map and `RegisterInstanceEvent(instance_id, 2|7, fn)` work without a database-bound `InstanceMapScript`. LOAD is
+  queued from the core's map-creation call and its `instance_data` is the instance save payload string (or `nil`);
+  CHECK_ENCOUNTER answers immediately and only a handler's `true` reports an encounter in progress, so the core's own
+  answer stays otherwise. Instance `INITIALIZE`/`UPDATE`/`PLAYER_ENTER` still need `InstanceScript` forwarding.
 * **Chat events on the core's own hook:** player `CHAT`, `WHISPER`, `GROUP_CHAT`, `GUILD_CHAT` and `CHANNEL_CHAT`
   (18-22) are implemented on both supported cores from `PlayerScript::OnChat`; a changed message is written back.
   A returned `false` cannot block the message: the core's hook is void, and the engine logs that gap once per event.

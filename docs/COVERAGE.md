@@ -2,7 +2,7 @@
 
 What an Eluna-style script can call in TortuLua, and every documented Eluna name it cannot. The engine side is read from the registration code itself (`src/engine/elu/*.cpp`, `src/engine/EluAlias.cpp`), the documented side from `docs/coverage/eluna-documented-api.json` (Eluna's published documentation plus the maintainers' API specification, sections 2-4 and 7). Regenerate with `tools/coverage/gen_coverage.py --write`; `tools/coverage/gen_coverage.py --check` fails when the engine registers a name this file does not list.
 
-Status is computed for the pinned core **with** the C1-C4 core hooks (ForeverCore 0.1.40, detection mask 127): those events fire globally, without the ScriptName interim path. An event whose notification still needs a hook the core lacks registers and logs `needs core hook Cn` once; `Requires` names that hook. C5-C14 have no core hook on this pin, with one exception: C11's CREATURE_CREATE and GAMEOBJECT_CREATE on dungeon and raid maps are forwarded from the C1/C2 add hooks.
+Status is computed for the pinned core **with** the C1-C4 core hooks and the 0.1.41 instance hooks (ForeverCore 0.1.41, detection mask 383): those events fire globally, without the ScriptName interim path, and instance LOAD/CHECK_ENCOUNTER compile out on 0.1.39.1 and 0.1.40 (their note says so); the spell loader (C9/C14) is not part of this pin. An event whose notification still needs a hook the core lacks registers and logs `needs core hook Cn` once; `Requires` names that hook. C5-C8, C10 and C13 have no core hook on this pin, with one exception: C11's CREATURE_CREATE and GAMEOBJECT_CREATE on dungeon and raid maps are forwarded from the C1/C2 add hooks.
 
 Status legend: **implemented** = registered and works; **stub** = the call or the registration raises the documented error (`not available on Classic 1.60`, `not available on this core`, `needs core hook Cn`); **missing** = documented and not in the engine; **extra** = in the engine and not in the documented API (our extensions, the Lua sandbox).
 
@@ -43,16 +43,16 @@ Status legend: **implemented** = registered and works; **stub** = the call or th
 | events: item gossip | 2 | 2 | 0 | 0 | 100% | 100% |
 | events: group | 7 | 5 | 2 | 0 | 71% | 100% |
 | events: guild | 11 | 9 | 2 | 0 | 82% | 100% |
-| events: map | 7 | 5 | 2 | 0 | 71% | 100% |
-| events: instance | 7 | 2 | 5 | 0 | 29% | 100% |
+| events: map | 7 | 7 | 0 | 0 | 100% | 100% |
+| events: instance | 7 | 4 | 3 | 0 | 57% | 100% |
 | events: packet | 2 | 2 | 0 | 0 | 100% | 100% |
 | events: battleground | 4 | 4 | 0 | 0 | 100% | 100% |
 | events: spell | 23 | 0 | 23 | 0 | 0% | 100% |
-| **all** | **1443** | **1305** | **138** | **0** | **90%** | **100%** |
+| **all** | **1443** | **1309** | **134** | **0** | **91%** | **100%** |
 
 `Implemented %` counts the names a script can call and get a result; `Resolvable %` also counts the documented stubs (the call exists and raises the documented error instead of `attempt to call a nil value`). A class row counts the class's own documented methods; inherited ones are counted on the class the documentation declares them on.
 
-Class notes: `Object` — the 17 update-field and flag stubs: this core stores typed update-field fragments, and the setter type is private to its entity classes (Object/Updates/UpdateField.h: UpdateFieldPrivateSetter), so there is no public by-index or by-flag reader/writer; `Map` — the two instance-data stubs: this core's InstanceScript has no generic data store; encounter state is boss-state and persistent-value members registered by C++ scripts (Instances/InstanceScript.h); `AuraEffect` — implemented, but unreachable from scripts until core spell hooks exist; `ElunaProcInfo` — implemented, but unreachable from scripts until core spell hooks exist.
+Class notes: `Object` — the 17 update-field and flag stubs: this core stores typed update-field fragments, and the setter type is private to its entity classes (Object/Updates/UpdateField.h: UpdateFieldPrivateSetter), so there is no public by-index or by-flag reader/writer; `Map` — the two instance-data stubs: this core's InstanceScript has no generic data store; encounter state is boss-state and persistent-value members registered by C++ scripts (Instances/InstanceScript.h); `AuraEffect` — reachable from a spell event handler when built against ForeverCore 0.1.41; the 23 spell events compile out on 0.1.39.1 and 0.1.40; `ElunaProcInfo` — reachable from a spell event handler when built against ForeverCore 0.1.41; the 23 spell events compile out on 0.1.39.1 and 0.1.40.
 
 Test-mode only: 19 names in 8 toolkit tables (`Event`, `Timer`, `Cmd`, `World`, `Db`, `Json`, `Gm`, the `Data` alias) are installed with `Mode = test` and are not part of the eluna surface (appendix A).
 
@@ -141,7 +141,7 @@ Test-mode only: 19 names in 8 toolkit tables (`Event`, `Timer`, `Cmd`, `World`, 
 | `RegisterGameObjectGossipEvent` | implemented |  |
 | `RegisterGroupEvent` | implemented |  |
 | `RegisterGuildEvent` | implemented |  |
-| `RegisterInstanceEvent` | implemented | works for CREATURE_CREATE (5) and GAMEOBJECT_CREATE (6) when the core has the C1/C2 hooks (0.1.40); every other event still needs core hook C11. An instance id is the core's runtime id and is reused, including by a later run of the same dungeon, so a handler that keeps per-run state re-registers for each run and clears it (ClearInstanceEvents) when the run ends |
+| `RegisterInstanceEvent` | implemented | CREATURE_CREATE (5) and GAMEOBJECT_CREATE (6) come from the C1/C2 hooks (0.1.40), LOAD (2) and CHECK_ENCOUNTER (7) from WorldScript's instance hooks (0.1.41); INITIALIZE (1), UPDATE (3) and PLAYER_ENTER (4) still need InstanceScript forwarding. An instance id is the core's runtime id and is reused, including by a later run of the same dungeon, so a handler that keeps per-run state re-registers for each run and clears it (ClearInstanceEvents) when the run ends |
 | `RegisterItemEvent` | implemented |  |
 | `RegisterItemGossipEvent` | implemented |  |
 | `RegisterMapEvent` | implemented |  |
@@ -149,7 +149,7 @@ Test-mode only: 19 names in 8 toolkit tables (`Event`, `Timer`, `Cmd`, `World`, 
 | `RegisterPlayerEvent` | implemented |  |
 | `RegisterPlayerGossipEvent` | implemented |  |
 | `RegisterServerEvent` | implemented |  |
-| `RegisterSpellEvent` | implemented | accepts spell event registrations as honest stubs (all 23 events need core hook C14) |
+| `RegisterSpellEvent` | implemented | all 23 events run through one GlobalSpellScriptLoader built against ForeverCore 0.1.41; the adapter is compiled out on 0.1.39.1 and 0.1.40, where the registration stays a stub |
 | `RegisterUniqueCreatureEvent` | implemented |  |
 | `RegisterVehicleEvent` | **stub** | stub: not available (Classic 1.60) |
 | `ReloadEluna` | implemented |  |
@@ -1164,7 +1164,7 @@ Note: the two instance-data stubs: this core's InstanceScript has no generic dat
 
 ### Class `AuraEffect`
 
-Note: implemented, but unreachable from scripts until core spell hooks exist.
+Note: reachable from a spell event handler when built against ForeverCore 0.1.41; the 23 spell events compile out on 0.1.39.1 and 0.1.40.
 
 | Documented method | Status | Note |
 |---|---|---|
@@ -1193,7 +1193,7 @@ Note: implemented, but unreachable from scripts until core spell hooks exist.
 | `SetPeriodicTimer` | implemented |  |
 ### Class `ElunaProcInfo`
 
-Note: implemented, but unreachable from scripts until core spell hooks exist.
+Note: reachable from a spell event handler when built against ForeverCore 0.1.41; the 23 spell events compile out on 0.1.39.1 and 0.1.40.
 
 | Documented method | Status | Note |
 |---|---|---|
@@ -1628,23 +1628,23 @@ Note: implemented, but unreachable from scripts until core spell hooks exist.
 | id | Documented name | Registered name | Status | Requires | Note |
 |---|---|---|---|---|---|
 | 1 | INITIALIZE | INITIALIZE | implemented |  |  |
-| 2 | LOAD | LOAD | **stub** | C11 | stub: needs core hook C11 |
+| 2 | LOAD | LOAD | implemented |  | implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39.1 and 0.1.40; dungeon and raid maps only (C11 LOAD): a world map registration is accepted but never fires |
 | 3 | UPDATE | UPDATE | implemented |  |  |
 | 4 | PLAYER_ENTER | PLAYER_ENTER | implemented |  |  |
 | 5 | CREATURE_CREATE | CREATURE_CREATE | implemented |  | dungeon and raid maps only (C11): the C1 add hook forwards it; registering it for a world map raises |
 | 6 | GAMEOBJECT_CREATE | GAMEOBJECT_CREATE | implemented |  | dungeon and raid maps only (C11): the C2 add hook forwards it; registering it for a world map raises |
-| 7 | CHECK_ENCOUNTER | CHECK_ENCOUNTER | **stub** | C11 | stub: needs core hook C11 |
+| 7 | CHECK_ENCOUNTER | CHECK_ENCOUNTER | implemented |  | implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39.1 and 0.1.40; dungeon and raid maps only (C11 CHECK_ENCOUNTER): a world map registration is accepted but never fires |
 ### Events: instance
 
 | id | Documented name | Registered name | Status | Requires | Note |
 |---|---|---|---|---|---|
 | 1 | INITIALIZE | INITIALIZE | **stub** | C11 | stub: needs core hook C11 |
-| 2 | LOAD | LOAD | **stub** | C11 | stub: needs core hook C11 |
+| 2 | LOAD | LOAD | implemented |  | implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39.1 and 0.1.40 |
 | 3 | UPDATE | UPDATE | **stub** | C11 | stub: needs core hook C11 |
 | 4 | PLAYER_ENTER | PLAYER_ENTER | **stub** | C11 | stub: needs core hook C11 |
 | 5 | CREATURE_CREATE | CREATURE_CREATE | implemented |  | dungeon and raid maps (C11) via the C1 add hook; the argument is the instance's own map |
 | 6 | GAMEOBJECT_CREATE | GAMEOBJECT_CREATE | implemented |  | dungeon and raid maps (C11) via the C2 add hook; the argument is the instance's own map |
-| 7 | CHECK_ENCOUNTER | CHECK_ENCOUNTER | **stub** | C11 | stub: needs core hook C11 |
+| 7 | CHECK_ENCOUNTER | CHECK_ENCOUNTER | implemented |  | implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39.1 and 0.1.40 |
 ### Events: packet
 
 | id | Documented name | Registered name | Status | Requires | Note |
@@ -1729,5 +1729,5 @@ The documentation pages list event names without numeric ids; the maintainers' A
 
 * Globals: `set(L, "Name", fl::safe<fn>)` in `registerGlobals`/`registerGameGlobals`, the `ForeverData` table of `registerForeverData`, and `print`/`require` of `registerCommon`.
 * Class methods: the `luaL_Reg` tables passed to `addMethods` (plus `Corpse`, `BattleGround`, the `Map` methods of `registerBattleGroundMethods`, `Aura` where the engine has it) and the section 7 stubs of `addStubMethod` and the core stubs of `addCoreStubMethod`; inheritance from the `createClass` calls.
-* Events: the `SpecRow` tables of `EluAlias.cpp`, joined to the families by `eluEventSpec`; the hook note comes from `hookGapFor` and the Classic-era note from `classicStubFor` (`EluCommon.cpp`), evaluated for the pinned core (ForeverCore 0.1.40: C1-C4 present, C5-C14 absent except the C11 create events forwarded from C1/C2).
+* Events: the `SpecRow` tables of `EluAlias.cpp`, joined to the families by `eluEventSpec`; the hook note comes from `hookGapFor` and the Classic-era note from `classicStubFor` (`EluCommon.cpp`), evaluated for the pinned core (ForeverCore 0.1.41: C1-C4, C9, C11 LOAD/CHECK and C14 present, C5-C8, C10 and the rest of C11/C13 events forwarded from C1/C2).
 * Stub detection: the registered C++ function (or the single function it only forwards to) raises `not available on Classic 1.60`, `needs core hook Cn` or `not available on this server`; a name registered with `addCoreStubMethod` or raising `not available on this core` is a core stub.

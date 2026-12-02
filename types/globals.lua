@@ -377,7 +377,7 @@ function RegisterGroupEvent(event, arg2, arg3) end
 ---@return any
 function RegisterGuildEvent(event, arg2, arg3) end
 
----works for CREATURE_CREATE (5) and GAMEOBJECT_CREATE (6) when the core has the C1/C2 hooks (0.1.40); every other event still needs core hook C11. An instance id is the core's runtime id and is reused, including by a later run of the same dungeon, so a handler that keeps per-run state re-registers for each run and clears it (ClearInstanceEvents) when the run ends
+---CREATURE_CREATE (5) and GAMEOBJECT_CREATE (6) come from the C1/C2 hooks (0.1.40), LOAD (2) and CHECK_ENCOUNTER (7) from WorldScript's instance hooks (0.1.41); INITIALIZE (1), UPDATE (3) and PLAYER_ENTER (4) still need InstanceScript forwarding. An instance id is the core's runtime id and is reused, including by a later run of the same dungeon, so a handler that keeps per-run state re-registers for each run and clears it (ClearInstanceEvents) when the run ends
 ---@param instance_id any
 ---@param event any
 ---@param arg3 any
@@ -432,7 +432,7 @@ function RegisterPlayerGossipEvent(entry, event, arg3, arg4) end
 ---@return any
 function RegisterServerEvent(event, arg2, arg3) end
 
----accepts spell event registrations as honest stubs (all 23 events need core hook C14)
+---all 23 events run through one GlobalSpellScriptLoader built against ForeverCore 0.1.41; the adapter is compiled out on 0.1.39.1 and 0.1.40, where the registration stays a stub
 ---@param entry any
 ---@param event any
 ---@param arg3 any

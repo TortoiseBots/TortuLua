@@ -284,7 +284,7 @@ GuildEvents = {
 ---@enum MapEvents
 MapEvents = {
     INITIALIZE = 1,
-    ---@deprecated needs core hook C11
+    ---implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39.1 and 0.1.40; dungeon and raid maps only (C11 LOAD): a world map registration is accepted but never fires
     LOAD = 2,
     UPDATE = 3,
     PLAYER_ENTER = 4,
@@ -292,7 +292,7 @@ MapEvents = {
     CREATURE_CREATE = 5,
     ---dungeon and raid maps only (C11): the C2 add hook forwards it; registering it for a world map raises
     GAMEOBJECT_CREATE = 6,
-    ---@deprecated needs core hook C11
+    ---implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39.1 and 0.1.40; dungeon and raid maps only (C11 CHECK_ENCOUNTER): a world map registration is accepted but never fires
     CHECK_ENCOUNTER = 7,
 }
 
@@ -300,7 +300,7 @@ MapEvents = {
 InstanceEvents = {
     ---@deprecated needs core hook C11
     INITIALIZE = 1,
-    ---@deprecated needs core hook C11
+    ---implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39.1 and 0.1.40
     LOAD = 2,
     ---@deprecated needs core hook C11
     UPDATE = 3,
@@ -310,7 +310,7 @@ InstanceEvents = {
     CREATURE_CREATE = 5,
     ---dungeon and raid maps (C11) via the C2 add hook; the argument is the instance's own map
     GAMEOBJECT_CREATE = 6,
-    ---@deprecated needs core hook C11
+    ---implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39.1 and 0.1.40
     CHECK_ENCOUNTER = 7,
 }
 
