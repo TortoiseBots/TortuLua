@@ -3,6 +3,7 @@
 
 #include "AccessRules.h"
 #include "DeferQueue.h"
+#include "TransientStore.h"
 #include "engine/Engine.h"
 
 #include <atomic>
@@ -11,6 +12,7 @@
 #include <deque>
 #include <filesystem>
 #include <functional>
+#include <iterator>
 #include <optional>
 #include <map>
 #include <mutex>
@@ -899,6 +901,9 @@ public:
     std::atomic<int> commandsChangedCalls{0};
     std::atomic<int> endLuaCalls{0};
     std::atomic<bool> transientActive{false};   // a Spell/Aura answer of onGameCall is live while this is true
+    // The owner of every transient id the fake handed out: the real host keeps exactly this per-thread record, so one
+    // engine's endLuaCall cannot clear the handles of another engine's dispatch on another thread.
+    flh::TransientStore transientIds;
     struct SentPacket
     {
         fl::HandleData target;
@@ -928,10 +933,24 @@ public:
         ++endLuaCalls;
         transientActive = false;
         // The real host's store of the running call (src/host/EluWorld.cpp): a handle kept past its call finds nothing.
-        spells.clear();
-        auras.clear();
-        auraEffects.clear();
-        procInfos.clear();
+        // Each thread ends only its own call: one engine's dispatch must not wipe another engine's live handles.
+        for (uint32_t id : transientIds.takeThread())
+        {
+            spells.erase(id);
+            auras.erase(id);
+            auraEffects.erase(id);
+            procInfos.erase(id);
+        }
+        // A test fills the fake's maps directly; an id without an owner belongs to the thread that ends first.
+        auto clearUnowned = [this](auto& objects)
+        {
+            for (auto it = objects.begin(); it != objects.end();)
+                it = transientIds.owner(it->first) ? std::next(it) : objects.erase(it);
+        };
+        clearUnowned(spells);
+        clearUnowned(auras);
+        clearUnowned(auraEffects);
+        clearUnowned(procInfos);
     }
 
     // ---- GM bridge ----

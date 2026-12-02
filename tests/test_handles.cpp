@@ -1,5 +1,9 @@
 // Guards: a handle that outlives its object (despawn, logout, instance unload) crashing or acting on a stale pointer.
 #include "Support.h"
+#include "TransientStore.h"
+
+#include <atomic>
+#include <future>
 
 using namespace fltest;
 
@@ -120,4 +124,52 @@ TEST_CASE("handles: a handle from before a reload is not usable in the new state
     giveHandle(rig, FakeHost::creature(9));
     rig.e().reload();
     CHECK(rig.ok("return tostring(h)") == "nil");
+}
+
+TEST_CASE("handles: a transient id belongs to the thread that created it")
+{
+    flh::TransientStore store;
+    int first = 1, second = 2;
+    std::promise<void> aAdded;
+    std::promise<void> bFinished;
+    auto aAddedF = aAdded.get_future();
+    auto bFinishedF = bFinished.get_future();
+    std::atomic<uint32_t> firstId{0};
+    bool stillLive = false, goneAfterOwnCall = false, bSeesOwn = false, bGoneAfterOwn = false, bKeptOther = false;
+    bool bOnlyOwnId = false;
+    std::thread a([&] {
+        firstId = store.add(&first);
+        aAdded.set_value();
+        bFinishedF.wait();   // B added and ended its call meanwhile
+        stillLive = store.find(firstId) == &first;
+        store.takeThread();
+        goneAfterOwnCall = store.find(firstId) == nullptr;
+    });
+    std::thread b([&] {
+        aAddedF.wait();
+        uint32_t const id = store.add(&second);
+        bSeesOwn = store.find(id) == &second;
+        auto const mine = store.takeThread();
+        bOnlyOwnId = mine.size() == 1 && mine[0] == id;
+        bGoneAfterOwn = store.find(id) == nullptr;
+        bKeptOther = store.find(firstId) == &first;   // the other thread's id is not this call's to end
+        bFinished.set_value();
+    });
+    a.join();
+    b.join();
+    CHECK(stillLive);
+    CHECK(goneAfterOwnCall);
+    CHECK(bSeesOwn);
+    CHECK(bOnlyOwnId);
+    CHECK(bGoneAfterOwn);
+    CHECK(bKeptOther);
+    CHECK(store.size() == 0);
+
+    // An id a host learns from a handle it did not create (the fake's direct fill) is owned by whoever claims it first.
+    uint32_t const claimed = store.add(nullptr);
+    store.takeThread();
+    store.own(claimed);
+    CHECK(store.owner(claimed) == std::this_thread::get_id());
+    CHECK(store.takeThread().size() == 1);
+    CHECK(store.size() == 0);
 }
