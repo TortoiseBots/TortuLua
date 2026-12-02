@@ -104,10 +104,10 @@ Eluna selftest R8: PASS bot <name> name=... guid=... level=... class=... role=..
     group=... player=<name>/<level> order=<seq>/<verb>/<result> run=<state>/<step>/<steps>/<plan>
 ```
 
-`run=-` means the bot has no active dungeon run. Required fields are type-checked (name, 32-hex guid,
-level, class, role, spec, engine state, flags, player name and level); a nil required value, a getter
-that raises, or a malformed run table prints `ERR(...)` or leaves the value visible and turns the line
-into FAIL.
+`run=-` means the bot has no active dungeon run. Required fields are type-checked (name, the engine's
+player GUID string `Player-<realm>-<hex counter>` such as `Player-70-0000000C`, level, class, role,
+spec, engine state, flags, player name and level); a nil required value, a getter that raises, or a
+malformed run table prints `ERR(...)` or leaves the value visible and turns the line into FAIL.
 
 `Eluna selftest R8: WAIT no bots online` only means the snapshot was empty at that moment; log a bot
 in and wait for the next dump.

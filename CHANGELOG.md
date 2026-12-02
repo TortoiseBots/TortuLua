@@ -23,6 +23,9 @@
   world-database setup and teardown SQL for creature 90001), packet and battleground events, item use and item gossip
   select on a Hearthstone, and the bot API snapshot; `scripts/selftest/README.md` gives the setup and the expected
   PASS/FAIL log lines.
+* **Selftest R8 accepts the engine's guid string:** `r8_bot_api.lua` checks `Bot:GetGUID()` against the host's
+  `ObjectGuid::ToString` form (`Player-<realm>-<hex counter>`, e.g. `Player-70-0000000C`) instead of assuming 32 hex
+  digits, so a healthy live run no longer turns every bot line into FAIL for that field alone.
 
 * **Native creature and game object events on ForeverCore 0.1.40:** the C1-C4 core hooks are detected on the pinned
   core (detection mask 127), so creature `ADD`/`REMOVE`/`ENTER_COMBAT`/`LEAVE_COMBAT`/`DIED`/`SPAWN`, game object

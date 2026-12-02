@@ -16,7 +16,7 @@ A separate bot module that implements the `fl::BotProvider` interface (`src/engi
 
 # B1: Read API and Events
 
-- **`Bot` class (Eluna mode):** Exposes name, level, class, role (and forced flag), spec, engine and state, alive/in-combat flags, master, commander, group, underlying `Player`, last order, and active dungeon run.
+- **`Bot` class (Eluna mode):** Exposes name, level, class, role (and forced flag), spec, engine and state, alive/in-combat flags, master, commander, group, underlying `Player`, last order, and active dungeon run. `GetGUID` answers the engine's guid string (`ObjectGuid::ToString`, `Player-<realm>-<hex counter>`), not `Object:GetGUID`'s 32-digit hex form.
 - **Eluna events (`RegisterBotEvent(event, fn [, shots])`):** IDs 1-10: `BOT_ADDED`, `BOT_REMOVED`, `ORDER_GIVEN`, `ORDER_DONE`, `ORDER_FAILED`, `BOT_DIED`, `WIPE`, `RUN_STEP`, `RUN_STOPPED`, `RUN_LOST`.
 - **Test mode events:** `Event.on("bot.added|removed|order|order_done|order_failed|death|wipe|run_step|run_stop|run_lost", fn)`.
 - **Run loss event:**
