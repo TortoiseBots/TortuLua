@@ -2,7 +2,7 @@
 
 What an Eluna-style script can call in TortuLua, and every documented Eluna name it cannot. The engine side is read from the registration code itself (`src/engine/elu/*.cpp`, `src/engine/EluAlias.cpp`), the documented side from `docs/coverage/eluna-documented-api.json` (Eluna's published documentation plus the maintainers' API specification, sections 2-4 and 7). Regenerate with `tools/coverage/gen_coverage.py --write`; `tools/coverage/gen_coverage.py --check` fails when the engine registers a name this file does not list.
 
-Status is computed for the pinned core **with** the C1-C4 core hooks and the 0.1.41 instance hooks (ForeverCore 0.1.41, detection mask 383): those events fire globally, without the ScriptName interim path, and instance LOAD/CHECK_ENCOUNTER compile out on 0.1.39.1 and 0.1.40 (their note says so); the spell loader (C9/C14) is not part of this pin. An event whose notification still needs a hook the core lacks registers and logs `needs core hook Cn` once; `Requires` names that hook. C5-C8, C10 and C13 have no core hook on this pin, with one exception: C11's CREATURE_CREATE and GAMEOBJECT_CREATE on dungeon and raid maps are forwarded from the C1/C2 add hooks.
+Status is computed for the pinned core **with** the C1-C4 core hooks and the 0.1.41 hooks (ForeverCore 0.1.41, detection mask 511): those events fire globally, without the ScriptName interim path, and the spell/aura events, the dummy effect events and instance LOAD/CHECK_ENCOUNTER compile out on 0.1.39.1 and 0.1.40 (their note says so). An event whose notification still needs a hook the core lacks registers and logs `needs core hook Cn` once; `Requires` names that hook. C5-C8, C10 and C13 have no core hook on this pin, with one exception: C11's CREATURE_CREATE and GAMEOBJECT_CREATE on dungeon and raid maps are forwarded from the C1/C2 add hooks.
 
 Status legend: **implemented** = registered and works; **stub** = the call or the registration raises the documented error (`not available on Classic 1.60`, `not available on this core`, `needs core hook Cn`); **missing** = documented and not in the engine; **extra** = in the engine and not in the documented API (our extensions, the Lua sandbox).
 
@@ -34,9 +34,9 @@ Status legend: **implemented** = registered and works; **stub** = the call or th
 | SpellInfo | 190 | 186 | 4 | 0 | 98% | 100% |
 | events: server | 34 | 31 | 3 | 0 | 91% | 100% |
 | events: player | 51 | 33 | 18 | 0 | 65% | 100% |
-| events: creature | 28 | 27 | 1 | 0 | 96% | 100% |
-| events: gameobject | 13 | 10 | 3 | 0 | 77% | 100% |
-| events: item | 8 | 4 | 4 | 0 | 50% | 100% |
+| events: creature | 28 | 28 | 0 | 0 | 100% | 100% |
+| events: gameobject | 13 | 11 | 2 | 0 | 85% | 100% |
+| events: item | 8 | 5 | 3 | 0 | 62% | 100% |
 | events: player gossip | 2 | 2 | 0 | 0 | 100% | 100% |
 | events: creature gossip | 2 | 2 | 0 | 0 | 100% | 100% |
 | events: gameobject gossip | 2 | 2 | 0 | 0 | 100% | 100% |
@@ -47,8 +47,8 @@ Status legend: **implemented** = registered and works; **stub** = the call or th
 | events: instance | 7 | 4 | 3 | 0 | 57% | 100% |
 | events: packet | 2 | 2 | 0 | 0 | 100% | 100% |
 | events: battleground | 4 | 4 | 0 | 0 | 100% | 100% |
-| events: spell | 23 | 0 | 23 | 0 | 0% | 100% |
-| **all** | **1443** | **1309** | **134** | **0** | **91%** | **100%** |
+| events: spell | 23 | 23 | 0 | 0 | 100% | 100% |
+| **all** | **1443** | **1335** | **108** | **0** | **93%** | **100%** |
 
 `Implemented %` counts the names a script can call and get a result; `Resolvable %` also counts the documented stubs (the call exists and raises the documented error instead of `attempt to call a nil value`). A class row counts the class's own documented methods; inherited ones are counted on the class the documentation declares them on.
 
@@ -1538,7 +1538,7 @@ Note: reachable from a spell event handler when built against ForeverCore 0.1.41
 | 24 | REACH_HOME | REACH_HOME | implemented |  | fires only for creatures whose ScriptName is forever_lua |
 | 26 | CORPSE_REMOVED | CORPSE_REMOVED | implemented |  | fires only for creatures whose ScriptName is forever_lua |
 | 27 | MOVE_IN_LOS | MOVE_IN_LOS | implemented |  | fires only for creatures whose ScriptName is forever_lua |
-| 30 | DUMMY_EFFECT | DUMMY_EFFECT | **stub** | C9 | stub: needs core hook C9 |
+| 30 | DUMMY_EFFECT | DUMMY_EFFECT | implemented |  | implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39.1 and 0.1.40 |
 | 31 | QUEST_ACCEPT | QUEST_ACCEPT | implemented |  | fires only for creatures whose ScriptName is forever_lua |
 | 34 | QUEST_REWARD | QUEST_REWARD | implemented |  | fires only for creatures whose ScriptName is forever_lua |
 | 35 | DIALOG_STATUS | DIALOG_STATUS | implemented |  | fires only for creatures whose ScriptName is forever_lua |
@@ -1550,7 +1550,7 @@ Note: reachable from a spell event handler when built against ForeverCore 0.1.41
 |---|---|---|---|---|---|
 | 1 | AIUPDATE | AIUPDATE | implemented |  | fires only for game objects whose ScriptName is forever_lua_gameobject |
 | 2 | SPAWN | SPAWN | implemented |  | fires only for game objects whose ScriptName is forever_lua_gameobject |
-| 3 | DUMMY_EFFECT | DUMMY_EFFECT | **stub** | C9 | stub: needs core hook C9 |
+| 3 | DUMMY_EFFECT | DUMMY_EFFECT | implemented |  | implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39.1 and 0.1.40 |
 | 4 | QUEST_ACCEPT | QUEST_ACCEPT | implemented |  | fires only for game objects whose ScriptName is forever_lua_gameobject |
 | 5 | QUEST_REWARD | QUEST_REWARD | implemented |  | fires only for game objects whose ScriptName is forever_lua_gameobject |
 | 6 | DIALOG_STATUS | DIALOG_STATUS | implemented |  | fires only for game objects whose ScriptName is forever_lua_gameobject |
@@ -1565,7 +1565,7 @@ Note: reachable from a spell event handler when built against ForeverCore 0.1.41
 
 | id | Documented name | Registered name | Status | Requires | Note |
 |---|---|---|---|---|---|
-| 1 | DUMMY_EFFECT | DUMMY_EFFECT | **stub** | C9 | stub: needs core hook C9 |
+| 1 | DUMMY_EFFECT | DUMMY_EFFECT | implemented |  | implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39.1 and 0.1.40 |
 | 2 | USE | USE | implemented |  |  |
 | 3 | QUEST_ACCEPT | QUEST_ACCEPT | implemented |  | fires for items whose ScriptName is forever_lua_item |
 | 4 | EXPIRE | EXPIRE | implemented |  | fires for items whose ScriptName is forever_lua_item |
@@ -1663,29 +1663,29 @@ Note: reachable from a spell event handler when built against ForeverCore 0.1.41
 
 | id | Documented name | Registered name | Status | Requires | Note |
 |---|---|---|---|---|---|
-| 1 | — | CAST | **stub** | C14 | stub: needs core hook C14; documented by name; the spec's id table has no id for it |
-| 2 | — | AURA_APPLICATION | **stub** | C14 | stub: needs core hook C14; documented by name; the spec's id table has no id for it |
-| 3 | — | DISPEL | **stub** | C14 | stub: needs core hook C14; documented by name; the spec's id table has no id for it |
-| 4 | — | PERIODIC_TICK | **stub** | C14 | stub: needs core hook C14; documented by name; the spec's id table has no id for it |
-| 5 | — | PERIODIC_UPDATE | **stub** | C14 | stub: needs core hook C14; documented by name; the spec's id table has no id for it |
-| 6 | — | AURA_CALC_AMOUNT | **stub** | C14 | stub: needs core hook C14; documented by name; the spec's id table has no id for it |
-| 7 | — | CALC_PERIODIC | **stub** | C14 | stub: needs core hook C14; documented by name; the spec's id table has no id for it |
-| 8 | — | CHECK_PROC | **stub** | C14 | stub: needs core hook C14; documented by name; the spec's id table has no id for it |
-| 9 | — | PROC | **stub** | C14 | stub: needs core hook C14; documented by name; the spec's id table has no id for it |
-| 10 | — | CHECK_CAST | **stub** | C14 | stub: needs core hook C14; documented by name; the spec's id table has no id for it |
-| 11 | — | BEFORE_CAST | **stub** | C14 | stub: needs core hook C14; documented by name; the spec's id table has no id for it |
-| 12 | — | AFTER_CAST | **stub** | C14 | stub: needs core hook C14; documented by name; the spec's id table has no id for it |
-| 13 | — | OBJECT_AREA_TARGET | **stub** | C14 | stub: needs core hook C14; documented by name; the spec's id table has no id for it |
-| 14 | — | OBJECT_TARGET | **stub** | C14 | stub: needs core hook C14; documented by name; the spec's id table has no id for it |
-| 15 | — | DEST_TARGET | **stub** | C14 | stub: needs core hook C14; documented by name; the spec's id table has no id for it |
-| 16 | — | EFFECT_LAUNCH | **stub** | C14 | stub: needs core hook C14; documented by name; the spec's id table has no id for it |
-| 17 | — | EFFECT_LAUNCH_TARGET | **stub** | C14 | stub: needs core hook C14; documented by name; the spec's id table has no id for it |
-| 18 | — | EFFECT_CALC_ABSORB | **stub** | C14 | stub: needs core hook C14; documented by name; the spec's id table has no id for it |
-| 19 | — | EFFECT_HIT | **stub** | C14 | stub: needs core hook C14; documented by name; the spec's id table has no id for it |
-| 20 | — | BEFORE_HIT | **stub** | C14 | stub: needs core hook C14; documented by name; the spec's id table has no id for it |
-| 21 | — | EFFECT_HIT_TARGET | **stub** | C14 | stub: needs core hook C14; documented by name; the spec's id table has no id for it |
-| 22 | — | HIT | **stub** | C14 | stub: needs core hook C14; documented by name; the spec's id table has no id for it |
-| 23 | — | AFTER_HIT | **stub** | C14 | stub: needs core hook C14; documented by name; the spec's id table has no id for it |
+| 1 | — | CAST | implemented |  | documented by name; the spec's id table has no id for it |
+| 2 | — | AURA_APPLICATION | implemented |  | documented by name; the spec's id table has no id for it |
+| 3 | — | DISPEL | implemented |  | documented by name; the spec's id table has no id for it |
+| 4 | — | PERIODIC_TICK | implemented |  | documented by name; the spec's id table has no id for it |
+| 5 | — | PERIODIC_UPDATE | implemented |  | documented by name; the spec's id table has no id for it |
+| 6 | — | AURA_CALC_AMOUNT | implemented |  | documented by name; the spec's id table has no id for it |
+| 7 | — | CALC_PERIODIC | implemented |  | documented by name; the spec's id table has no id for it |
+| 8 | — | CHECK_PROC | implemented |  | documented by name; the spec's id table has no id for it |
+| 9 | — | PROC | implemented |  | documented by name; the spec's id table has no id for it |
+| 10 | — | CHECK_CAST | implemented |  | documented by name; the spec's id table has no id for it |
+| 11 | — | BEFORE_CAST | implemented |  | documented by name; the spec's id table has no id for it |
+| 12 | — | AFTER_CAST | implemented |  | documented by name; the spec's id table has no id for it |
+| 13 | — | OBJECT_AREA_TARGET | implemented |  | documented by name; the spec's id table has no id for it |
+| 14 | — | OBJECT_TARGET | implemented |  | documented by name; the spec's id table has no id for it |
+| 15 | — | DEST_TARGET | implemented |  | documented by name; the spec's id table has no id for it |
+| 16 | — | EFFECT_LAUNCH | implemented |  | documented by name; the spec's id table has no id for it |
+| 17 | — | EFFECT_LAUNCH_TARGET | implemented |  | documented by name; the spec's id table has no id for it |
+| 18 | — | EFFECT_CALC_ABSORB | implemented |  | documented by name; the spec's id table has no id for it |
+| 19 | — | EFFECT_HIT | implemented |  | documented by name; the spec's id table has no id for it |
+| 20 | — | BEFORE_HIT | implemented |  | documented by name; the spec's id table has no id for it |
+| 21 | — | EFFECT_HIT_TARGET | implemented |  | documented by name; the spec's id table has no id for it |
+| 22 | — | HIT | implemented |  | documented by name; the spec's id table has no id for it |
+| 23 | — | AFTER_HIT | implemented |  | documented by name; the spec's id table has no id for it |
 ### Events: bot (engine only: no documented counterpart)
 
 | id | Registered name |

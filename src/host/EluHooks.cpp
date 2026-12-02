@@ -1205,6 +1205,7 @@ public:
 void AddSC_forever_lua_social();
 void AddSC_forever_lua_maps();
 void AddSC_forever_lua_battlegrounds();
+void AddSC_forever_lua_spell_scripts();
 
 void AddSC_forever_lua_eluna()
 {
@@ -1226,4 +1227,5 @@ void AddSC_forever_lua_eluna()
     AddSC_forever_lua_social();   // E2: GroupScript and GuildScript
     AddSC_forever_lua_maps();          // E2: one WorldMapScript/InstanceMapScript per map
     AddSC_forever_lua_battlegrounds(); // E5: one BattlegroundMapScript per battleground/arena map (C12 not needed)
+    AddSC_forever_lua_spell_scripts(); // C9/C14: the global spell loader (compiled out before 0.1.41)
 }

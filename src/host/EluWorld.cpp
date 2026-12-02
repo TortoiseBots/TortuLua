@@ -548,6 +548,18 @@ HandleData handleForSpell(Spell* spell)
     return h;
 }
 
+HandleData handleForAura(Aura* aura)
+{
+    if (!aura)
+        return fl::HandleData{};
+    fl::HandleData h;
+    h.kind = fl::ObjKind::Aura;
+    h.guid = aura->GetCaster() ? fromGuid(aura->GetCaster()->GetGUID()) : fl::Guid{};
+    h.mapId = aura->GetId();
+    h.instanceId = rememberAura(aura);
+    return h;
+}
+
 HandleData handleForAuraEffect(AuraEffect* eff)
 {
     if (!eff)

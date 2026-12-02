@@ -486,11 +486,13 @@ def tokens(text):
 # item-use and command hooks) plus GlobalSpellScriptLoader (C9/C14) and WorldScript's instance hooks (C11). C5-C8, C10
 # and C13 exist nowhere.
 PINNED_CORE_HOOKS = frozenset({"AllCreature", "AllGameObject", "GossipSelect", "ItemUse", "PlayerCommand",
-                               "CreatureEvents", "GameObjectUse", "InstanceHooks"})
+                               "CreatureEvents", "GameObjectUse", "SpellScripts", "InstanceHooks"})
 
 
 # Events of the 0.1.41 hook families: implemented at build time, with the version requirement in their note.
-CORE_0141_EVENTS = {("map", 2), ("map", 7), ("instance", 2), ("instance", 7)}
+CORE_0141_EVENTS = ({(family, event) for family in ("spell",) for event in range(1, 24)} |
+                    {("creature", 30), ("gameobject", 3), ("item", 1), ("map", 2), ("map", 7),
+                     ("instance", 2), ("instance", 7)})
 CORE_0141_NOTE = "implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39.1 and 0.1.40"
 
 
@@ -1119,10 +1121,10 @@ class Coverage:
             "the maintainers' API specification, sections 2-4 and 7). Regenerate with `tools/coverage/gen_coverage.py --write`; "
             "`tools/coverage/gen_coverage.py --check` fails when the engine registers a name this file does not list.",
             "",
-            "Status is computed for the pinned core **with** the C1-C4 core hooks and the 0.1.41 instance hooks "
-            "(ForeverCore 0.1.41, detection mask 383): those events fire globally, without the ScriptName interim path, "
-            "and instance LOAD/CHECK_ENCOUNTER compile out on 0.1.39.1 and 0.1.40 (their note says so); the spell "
-            "loader (C9/C14) is not part of this pin. An event whose notification still needs a hook the core lacks registers and "
+            "Status is computed for the pinned core **with** the C1-C4 core hooks and the 0.1.41 hooks (ForeverCore "
+            "0.1.41, detection mask 511): those events fire globally, without the ScriptName interim path, and the "
+            "spell/aura events, the dummy effect events and instance LOAD/CHECK_ENCOUNTER compile out on 0.1.39.1 and "
+            "0.1.40 (their note says so). An event whose notification still needs a hook the core lacks registers and "
             "logs `needs core hook Cn` once; `Requires` names that hook. C5-C8, C10 and C13 have no core hook on this "
             "pin, with one exception: C11's CREATURE_CREATE and GAMEOBJECT_CREATE on dungeon and raid maps are "
             "forwarded from the C1/C2 add hooks.",

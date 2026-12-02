@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+class Aura;
 class AuraEffect;
 class Corpse;
 class Creature;
@@ -25,8 +26,10 @@ class WorldObject;
 
 namespace flh
 {
-// A Spell, AuraEffect or ProcEventInfo object of the running Lua call: transient handles that resolve only inside that call.
+// A Spell, Aura, AuraEffect or ProcEventInfo object of the running Lua call: transient handles that resolve only inside
+// that call.
 fl::HandleData handleForSpell(Spell* spell);
+fl::HandleData handleForAura(Aura* aura);
 fl::HandleData handleForAuraEffect(AuraEffect* eff);
 fl::HandleData handleForProcInfo(ProcEventInfo* proc);
 

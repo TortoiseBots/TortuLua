@@ -5652,10 +5652,10 @@
     "note": "fires only for creatures whose ScriptName is forever_lua"
    },
    "30": {
-    "status": "stub",
+    "status": "implemented",
     "name": "DUMMY_EFFECT",
-    "requires": "C9",
-    "note": "stub: needs core hook C9"
+    "requires": null,
+    "note": "implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39.1 and 0.1.40"
    },
    "31": {
     "status": "implemented",
@@ -5700,10 +5700,10 @@
     "note": "fires only for game objects whose ScriptName is forever_lua_gameobject"
    },
    "3": {
-    "status": "stub",
+    "status": "implemented",
     "name": "DUMMY_EFFECT",
-    "requires": "C9",
-    "note": "stub: needs core hook C9"
+    "requires": null,
+    "note": "implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39.1 and 0.1.40"
    },
    "4": {
     "status": "implemented",
@@ -5765,10 +5765,10 @@
   },
   "item": {
    "1": {
-    "status": "stub",
+    "status": "implemented",
     "name": "DUMMY_EFFECT",
-    "requires": "C9",
-    "note": "stub: needs core hook C9"
+    "requires": null,
+    "note": "implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39.1 and 0.1.40"
    },
    "2": {
     "status": "implemented",
@@ -6082,142 +6082,142 @@
   },
   "spell": {
    "1": {
-    "status": "stub",
+    "status": "implemented",
     "name": "CAST",
-    "requires": "C14",
-    "note": "stub: needs core hook C14; documented by name; the spec's id table has no id for it"
+    "requires": null,
+    "note": "documented by name; the spec's id table has no id for it"
    },
    "2": {
-    "status": "stub",
+    "status": "implemented",
     "name": "AURA_APPLICATION",
-    "requires": "C14",
-    "note": "stub: needs core hook C14; documented by name; the spec's id table has no id for it"
+    "requires": null,
+    "note": "documented by name; the spec's id table has no id for it"
    },
    "3": {
-    "status": "stub",
+    "status": "implemented",
     "name": "DISPEL",
-    "requires": "C14",
-    "note": "stub: needs core hook C14; documented by name; the spec's id table has no id for it"
+    "requires": null,
+    "note": "documented by name; the spec's id table has no id for it"
    },
    "4": {
-    "status": "stub",
+    "status": "implemented",
     "name": "PERIODIC_TICK",
-    "requires": "C14",
-    "note": "stub: needs core hook C14; documented by name; the spec's id table has no id for it"
+    "requires": null,
+    "note": "documented by name; the spec's id table has no id for it"
    },
    "5": {
-    "status": "stub",
+    "status": "implemented",
     "name": "PERIODIC_UPDATE",
-    "requires": "C14",
-    "note": "stub: needs core hook C14; documented by name; the spec's id table has no id for it"
+    "requires": null,
+    "note": "documented by name; the spec's id table has no id for it"
    },
    "6": {
-    "status": "stub",
+    "status": "implemented",
     "name": "AURA_CALC_AMOUNT",
-    "requires": "C14",
-    "note": "stub: needs core hook C14; documented by name; the spec's id table has no id for it"
+    "requires": null,
+    "note": "documented by name; the spec's id table has no id for it"
    },
    "7": {
-    "status": "stub",
+    "status": "implemented",
     "name": "CALC_PERIODIC",
-    "requires": "C14",
-    "note": "stub: needs core hook C14; documented by name; the spec's id table has no id for it"
+    "requires": null,
+    "note": "documented by name; the spec's id table has no id for it"
    },
    "8": {
-    "status": "stub",
+    "status": "implemented",
     "name": "CHECK_PROC",
-    "requires": "C14",
-    "note": "stub: needs core hook C14; documented by name; the spec's id table has no id for it"
+    "requires": null,
+    "note": "documented by name; the spec's id table has no id for it"
    },
    "9": {
-    "status": "stub",
+    "status": "implemented",
     "name": "PROC",
-    "requires": "C14",
-    "note": "stub: needs core hook C14; documented by name; the spec's id table has no id for it"
+    "requires": null,
+    "note": "documented by name; the spec's id table has no id for it"
    },
    "10": {
-    "status": "stub",
+    "status": "implemented",
     "name": "CHECK_CAST",
-    "requires": "C14",
-    "note": "stub: needs core hook C14; documented by name; the spec's id table has no id for it"
+    "requires": null,
+    "note": "documented by name; the spec's id table has no id for it"
    },
    "11": {
-    "status": "stub",
+    "status": "implemented",
     "name": "BEFORE_CAST",
-    "requires": "C14",
-    "note": "stub: needs core hook C14; documented by name; the spec's id table has no id for it"
+    "requires": null,
+    "note": "documented by name; the spec's id table has no id for it"
    },
    "12": {
-    "status": "stub",
+    "status": "implemented",
     "name": "AFTER_CAST",
-    "requires": "C14",
-    "note": "stub: needs core hook C14; documented by name; the spec's id table has no id for it"
+    "requires": null,
+    "note": "documented by name; the spec's id table has no id for it"
    },
    "13": {
-    "status": "stub",
+    "status": "implemented",
     "name": "OBJECT_AREA_TARGET",
-    "requires": "C14",
-    "note": "stub: needs core hook C14; documented by name; the spec's id table has no id for it"
+    "requires": null,
+    "note": "documented by name; the spec's id table has no id for it"
    },
    "14": {
-    "status": "stub",
+    "status": "implemented",
     "name": "OBJECT_TARGET",
-    "requires": "C14",
-    "note": "stub: needs core hook C14; documented by name; the spec's id table has no id for it"
+    "requires": null,
+    "note": "documented by name; the spec's id table has no id for it"
    },
    "15": {
-    "status": "stub",
+    "status": "implemented",
     "name": "DEST_TARGET",
-    "requires": "C14",
-    "note": "stub: needs core hook C14; documented by name; the spec's id table has no id for it"
+    "requires": null,
+    "note": "documented by name; the spec's id table has no id for it"
    },
    "16": {
-    "status": "stub",
+    "status": "implemented",
     "name": "EFFECT_LAUNCH",
-    "requires": "C14",
-    "note": "stub: needs core hook C14; documented by name; the spec's id table has no id for it"
+    "requires": null,
+    "note": "documented by name; the spec's id table has no id for it"
    },
    "17": {
-    "status": "stub",
+    "status": "implemented",
     "name": "EFFECT_LAUNCH_TARGET",
-    "requires": "C14",
-    "note": "stub: needs core hook C14; documented by name; the spec's id table has no id for it"
+    "requires": null,
+    "note": "documented by name; the spec's id table has no id for it"
    },
    "18": {
-    "status": "stub",
+    "status": "implemented",
     "name": "EFFECT_CALC_ABSORB",
-    "requires": "C14",
-    "note": "stub: needs core hook C14; documented by name; the spec's id table has no id for it"
+    "requires": null,
+    "note": "documented by name; the spec's id table has no id for it"
    },
    "19": {
-    "status": "stub",
+    "status": "implemented",
     "name": "EFFECT_HIT",
-    "requires": "C14",
-    "note": "stub: needs core hook C14; documented by name; the spec's id table has no id for it"
+    "requires": null,
+    "note": "documented by name; the spec's id table has no id for it"
    },
    "20": {
-    "status": "stub",
+    "status": "implemented",
     "name": "BEFORE_HIT",
-    "requires": "C14",
-    "note": "stub: needs core hook C14; documented by name; the spec's id table has no id for it"
+    "requires": null,
+    "note": "documented by name; the spec's id table has no id for it"
    },
    "21": {
-    "status": "stub",
+    "status": "implemented",
     "name": "EFFECT_HIT_TARGET",
-    "requires": "C14",
-    "note": "stub: needs core hook C14; documented by name; the spec's id table has no id for it"
+    "requires": null,
+    "note": "documented by name; the spec's id table has no id for it"
    },
    "22": {
-    "status": "stub",
+    "status": "implemented",
     "name": "HIT",
-    "requires": "C14",
-    "note": "stub: needs core hook C14; documented by name; the spec's id table has no id for it"
+    "requires": null,
+    "note": "documented by name; the spec's id table has no id for it"
    },
    "23": {
-    "status": "stub",
+    "status": "implemented",
     "name": "AFTER_HIT",
-    "requires": "C14",
-    "note": "stub: needs core hook C14; documented by name; the spec's id table has no id for it"
+    "requires": null,
+    "note": "documented by name; the spec's id table has no id for it"
    }
   }
  },

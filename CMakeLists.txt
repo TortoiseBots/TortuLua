@@ -70,6 +70,8 @@ if(FOREVER_LUA_IN_CORE)
     src/host/EluBattleground.cpp
     src/host/EluMapScripts.cpp
     src/host/EluSocial.cpp
+    src/host/EluSpellScripts.cpp
+    src/host/SpellHooks.cpp
     src/host/Settings.cpp
     src/host/EluHooks.cpp
     src/host/EluWorld.cpp
@@ -105,6 +107,7 @@ else()
     src/host/CreationQueue.cpp
     src/host/HookQueue.cpp
     src/host/EluRouter.cpp
+    src/host/SpellHooks.cpp
     src/host/Settings.cpp)
   target_include_directories(forever-lua-hostcore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/host ${CMAKE_CURRENT_BINARY_DIR})
   target_link_libraries(forever-lua-hostcore PUBLIC forever-lua-engine)

@@ -5,6 +5,7 @@
 
 #include "CoreHooks.h"
 #include "HookQueue.h"
+#include "SpellHooks.h"
 #include "engine/StateSet.h"
 
 using namespace fltest;
@@ -13,10 +14,14 @@ namespace
 {
 unsigned const kC1 = static_cast<unsigned>(fl::CoreHook::AllCreature);
 unsigned const kC2 = static_cast<unsigned>(fl::CoreHook::AllGameObject);
+unsigned const kC1e = static_cast<unsigned>(fl::CoreHook::CreatureEvents);
+unsigned const kC2u = static_cast<unsigned>(fl::CoreHook::GameObjectUse);
+unsigned const kSpell = static_cast<unsigned>(fl::CoreHook::SpellScripts);
 unsigned const kInstance = static_cast<unsigned>(fl::CoreHook::InstanceHooks);
 
 struct SpellRig : Rig
 {
+    flh::SpellDispatch dispatch;
     flh::EluRouter router;
 
     explicit SpellRig(unsigned hooks)
@@ -28,6 +33,7 @@ struct SpellRig : Rig
               c.tickBudgetMs = 0;
               c.coreHooks = hooks;
           }),
+          dispatch([this](fl::EluKind, std::optional<flh::MapKey>) { return unowned(e()); }),
           router([this](fl::EluKind, std::optional<flh::MapKey>) { return unowned(e()); })
     {
         flh::hookQueue().clear();
@@ -35,8 +41,120 @@ struct SpellRig : Rig
     }
 };
 
+fl::HandleData spellHandle(uint32_t instanceId, uint32_t spellId)
+{
+    fl::HandleData h;
+    h.kind = fl::ObjKind::Spell;
+    h.mapId = spellId;
+    h.instanceId = instanceId;
+    return h;
+}
+
+fl::HandleData auraHandle(uint32_t instanceId, uint32_t spellId)
+{
+    fl::HandleData h;
+    h.kind = fl::ObjKind::Aura;
+    h.mapId = spellId;
+    h.instanceId = instanceId;
+    return h;
+}
+
+fl::HandleData procHandle(uint32_t instanceId, uint32_t spellId)
+{
+    fl::HandleData h;
+    h.kind = fl::ObjKind::ElunaProcInfo;
+    h.mapId = spellId;
+    h.instanceId = instanceId;
+    return h;
+}
+
 flh::MapKey const kMap{1, 0};
 }  // namespace
+
+TEST_CASE("C14: the loader mask is zero for a spell nobody scripts and names exactly the registered events")
+{
+    SpellRig rig(kSpell);
+    CHECK(rig.dispatch.spellMask(100) == 0);
+    CHECK_FALSE(rig.dispatch.anyDummy());
+
+    rig.ok("RegisterSpellEvent(100, 1, function() end)\n"
+           "RegisterSpellEvent(100, 6, function() end)\n"
+           "RegisterSpellEvent(100, 22, function() end)");
+    uint32_t const mask = rig.dispatch.spellMask(100);
+    CHECK((mask & (1u << 1)) != 0);
+    CHECK((mask & (1u << 6)) != 0);
+    CHECK((mask & (1u << 22)) != 0);
+    CHECK((mask & (1u << 2)) == 0);
+    CHECK(rig.dispatch.spellMask(101) == 0);   // a different spell pays nothing
+
+    // A core without the loader bit (0.1.40) still registers, but the adapter is compiled out; the engine mask itself
+    // is only what the loader reads.
+    SpellRig old(kC1 | kC2);
+    old.ok("RegisterSpellEvent(100, 1, function() end)");
+    CHECK(old.dispatch.spellMask(100) != 0);   // the registry is engine-side; the adapter is what is compiled out
+}
+
+TEST_CASE("C14: event arguments, casts and transient objects across two handlers of one dispatch")
+{
+    SpellRig rig(kSpell);
+    rig.host.spellInfo(100);
+    fl::HandleData const spell = spellHandle(1, 100);
+    rig.ok("log = {} kept = nil\n"
+           "RegisterSpellEvent(100, 1, function(e, s, skip) kept = s log[#log+1] = e .. ':' .. s:GetEntry() .. ':' .. "
+           "tostring(skip) end)\n"
+           "RegisterSpellEvent(100, 1, function(e, s) log[#log+1] = e .. ':' .. kept:GetEntry() end)");
+
+    rig.host.spells[1].id = 100;   // the registering chunk's endLuaCall clears the fake's transient store
+    std::vector<fl::EventValue> args{fl::EventValue(spell), fl::EventValue(false)};
+    fl::EventResult r = rig.dispatch.spell(100, 1, args, kMap);
+    CHECK(r.calls == 2);
+    // The second handler sees the object the first handler kept: the transient store lives for the whole dispatch, not
+    // for one handler.
+    CHECK(rig.ok("return table.concat(log, ',')") == "1:100:false,1:100");
+
+    // After the dispatch the handle is stale, as the docs promise for transient objects.
+    rig.host.spells.clear();   // the fake clears its store in endLuaCall; the real store was cleared by our dispatch
+    CHECK(rig.run("return kept:GetEntry()").ok == false);
+}
+
+TEST_CASE("C14: the documented return conventions reach the hook result")
+{
+    SpellRig rig(kSpell);
+    rig.ok("RegisterSpellEvent(100, 8, function() return false end)\n"    // CHECK_PROC: false prevents
+           "RegisterSpellEvent(100, 10, function() return 42 end)\n"    // CHECK_CAST: a SpellCastResult
+           "RegisterSpellEvent(100, 6, function() return 70, true end)\n"   // AURA_CALC_AMOUNT: two values
+           "RegisterSpellEvent(100, 9, function() return true end)");   // PROC: true prevents the default
+    std::vector<fl::EventValue> args;
+    CHECK(rig.dispatch.spell(100, 8, args, kMap).cancel);
+    CHECK(rig.dispatch.spell(100, 10, args, kMap).hasValue);
+    CHECK(rig.dispatch.spell(100, 10, args, kMap).value == 42);
+    fl::EventResult calc = rig.dispatch.spell(100, 6, args, kMap);
+    REQUIRE(calc.values.size() == 2);
+    CHECK(std::get<int64_t>(calc.values[0].v) == 70);
+    CHECK(std::get<bool>(calc.values[1].v));
+    CHECK(rig.dispatch.spell(100, 9, args, kMap).handled);
+}
+
+TEST_CASE("C14: a target-select handler changes the targets table in place")
+{
+    SpellRig rig(kSpell);
+    fl::HandleData const first = FakeHost::creature(1, 1);
+    fl::HandleData const second = FakeHost::creature(2, 1);
+    rig.host.add(first, fl::ObjectInfo());
+    rig.host.add(second, fl::ObjectInfo());
+    rig.ok("RegisterSpellEvent(100, 13, function(e, s, eff, targets) table.remove(targets, 1) end)");
+
+    auto targets = std::make_shared<fl::EventList>();
+    targets->items = {fl::EventValue(first), fl::EventValue(second)};
+    std::vector<fl::EventValue> args{fl::EventValue(spellHandle(1, 100)), fl::EventValue(0), fl::EventValue(targets)};
+    rig.dispatch.spell(100, 13, args, kMap);
+    auto const* after = std::get_if<std::shared_ptr<fl::EventList>>(&args[2].v);
+    REQUIRE(after != nullptr);
+    REQUIRE((*after)->items.size() == 1);
+    auto const* kept = std::get_if<fl::HandleData>(&(*after)->items[0].v);
+    REQUIRE(kept != nullptr);
+    CHECK(kept->guid == second.guid);
+}
 
 TEST_CASE("C11: instance LOAD queues the save payload for the map and instance families; CHECK_ENCOUNTER answers now")
 {

@@ -210,6 +210,16 @@ EventResult EluRouter::playerCommand(std::optional<MapKey> scope, EventValue pla
     return fireIn(scope, EluKind::Player, 0, 42, {std::move(player), EventValue(command)});
 }
 
+EventResult EluRouter::spellEvent(uint32_t spellId, uint32_t event, std::vector<EventValue>& args,
+                                  std::optional<MapKey> scope) const
+{
+    std::optional<MapScope> guard;
+    if (scope)
+        guard.emplace(*scope);
+    std::shared_ptr<fl::Engine> e = engine(EluKind::Spell, scope);
+    return e ? e->emitElunaMutable(EluKind::Spell, spellId, event, args) : EventResult();
+}
+
 bool EluRouter::listeningMap(uint32_t mapId, uint32_t instanceId, bool instanced, uint32_t event,
                              uint32_t serverEvent) const
 {

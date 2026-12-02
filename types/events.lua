@@ -168,7 +168,7 @@ CreatureEvents = {
     CORPSE_REMOVED = 26,
     ---fires only for creatures whose ScriptName is forever_lua
     MOVE_IN_LOS = 27,
-    ---@deprecated needs core hook C9
+    ---implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39.1 and 0.1.40
     DUMMY_EFFECT = 30,
     ---fires only for creatures whose ScriptName is forever_lua
     QUEST_ACCEPT = 31,
@@ -186,7 +186,7 @@ GameObjectEvents = {
     AIUPDATE = 1,
     ---fires only for game objects whose ScriptName is forever_lua_gameobject
     SPAWN = 2,
-    ---@deprecated needs core hook C9
+    ---implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39.1 and 0.1.40
     DUMMY_EFFECT = 3,
     ---fires only for game objects whose ScriptName is forever_lua_gameobject
     QUEST_ACCEPT = 4,
@@ -209,7 +209,7 @@ GameObjectEvents = {
 
 ---@enum ItemEvents
 ItemEvents = {
-    ---@deprecated needs core hook C9
+    ---implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39.1 and 0.1.40
     DUMMY_EFFECT = 1,
     USE = 2,
     ---fires for items whose ScriptName is forever_lua_item
@@ -333,51 +333,51 @@ BGEvents = BattleGroundEvents
 
 ---@enum SpellEvents
 SpellEvents = {
-    ---@deprecated needs core hook C14; documented by name; the spec's id table has no id for it
+    ---documented by name; the spec's id table has no id for it
     CAST = 1,
-    ---@deprecated needs core hook C14; documented by name; the spec's id table has no id for it
+    ---documented by name; the spec's id table has no id for it
     AURA_APPLICATION = 2,
-    ---@deprecated needs core hook C14; documented by name; the spec's id table has no id for it
+    ---documented by name; the spec's id table has no id for it
     DISPEL = 3,
-    ---@deprecated needs core hook C14; documented by name; the spec's id table has no id for it
+    ---documented by name; the spec's id table has no id for it
     PERIODIC_TICK = 4,
-    ---@deprecated needs core hook C14; documented by name; the spec's id table has no id for it
+    ---documented by name; the spec's id table has no id for it
     PERIODIC_UPDATE = 5,
-    ---@deprecated needs core hook C14; documented by name; the spec's id table has no id for it
+    ---documented by name; the spec's id table has no id for it
     AURA_CALC_AMOUNT = 6,
-    ---@deprecated needs core hook C14; documented by name; the spec's id table has no id for it
+    ---documented by name; the spec's id table has no id for it
     CALC_PERIODIC = 7,
-    ---@deprecated needs core hook C14; documented by name; the spec's id table has no id for it
+    ---documented by name; the spec's id table has no id for it
     CHECK_PROC = 8,
-    ---@deprecated needs core hook C14; documented by name; the spec's id table has no id for it
+    ---documented by name; the spec's id table has no id for it
     PROC = 9,
-    ---@deprecated needs core hook C14; documented by name; the spec's id table has no id for it
+    ---documented by name; the spec's id table has no id for it
     CHECK_CAST = 10,
-    ---@deprecated needs core hook C14; documented by name; the spec's id table has no id for it
+    ---documented by name; the spec's id table has no id for it
     BEFORE_CAST = 11,
-    ---@deprecated needs core hook C14; documented by name; the spec's id table has no id for it
+    ---documented by name; the spec's id table has no id for it
     AFTER_CAST = 12,
-    ---@deprecated needs core hook C14; documented by name; the spec's id table has no id for it
+    ---documented by name; the spec's id table has no id for it
     OBJECT_AREA_TARGET = 13,
-    ---@deprecated needs core hook C14; documented by name; the spec's id table has no id for it
+    ---documented by name; the spec's id table has no id for it
     OBJECT_TARGET = 14,
-    ---@deprecated needs core hook C14; documented by name; the spec's id table has no id for it
+    ---documented by name; the spec's id table has no id for it
     DEST_TARGET = 15,
-    ---@deprecated needs core hook C14; documented by name; the spec's id table has no id for it
+    ---documented by name; the spec's id table has no id for it
     EFFECT_LAUNCH = 16,
-    ---@deprecated needs core hook C14; documented by name; the spec's id table has no id for it
+    ---documented by name; the spec's id table has no id for it
     EFFECT_LAUNCH_TARGET = 17,
-    ---@deprecated needs core hook C14; documented by name; the spec's id table has no id for it
+    ---documented by name; the spec's id table has no id for it
     EFFECT_CALC_ABSORB = 18,
-    ---@deprecated needs core hook C14; documented by name; the spec's id table has no id for it
+    ---documented by name; the spec's id table has no id for it
     EFFECT_HIT = 19,
-    ---@deprecated needs core hook C14; documented by name; the spec's id table has no id for it
+    ---documented by name; the spec's id table has no id for it
     BEFORE_HIT = 20,
-    ---@deprecated needs core hook C14; documented by name; the spec's id table has no id for it
+    ---documented by name; the spec's id table has no id for it
     EFFECT_HIT_TARGET = 21,
-    ---@deprecated needs core hook C14; documented by name; the spec's id table has no id for it
+    ---documented by name; the spec's id table has no id for it
     HIT = 22,
-    ---@deprecated needs core hook C14; documented by name; the spec's id table has no id for it
+    ---documented by name; the spec's id table has no id for it
     AFTER_HIT = 23,
 }
 

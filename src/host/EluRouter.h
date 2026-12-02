@@ -135,6 +135,13 @@ public:
     // docs: on_command (event, player, command); false = the script handled it and the core stops.
     fl::EventResult playerCommand(std::optional<MapKey> scope, fl::EventValue player, std::string const& command) const;
 
+    // ---- spell / aura (C9/C14) ----
+    // One RegisterSpellEvent event, keyed by the spell id and run in the state of the spell's map (a map state when it
+    // is open, the world state otherwise). `args` may carry a positional table (the target-select events): a handler's
+    // change is read back into it.
+    fl::EventResult spellEvent(uint32_t spellId, uint32_t event, std::vector<fl::EventValue>& args,
+                               std::optional<MapKey> scope) const;
+
     // ---- items ----
     // ITEM USE (2) then the item gossip HELLO (1). True = cancel the spell cast (the item event returned false, or the
     // gossip hello did: docs "for item gossip, returning false also stops the spell cast").

@@ -1,0 +1,47 @@
+// ForeverLua host side, C9/C14: the game-free half of the global spell script. The core adapter (EluSpellScripts.cpp,
+// compiled only when the core has GlobalSpellScriptLoader) turns a Spell/Aura hook into plain values and calls this
+// class; eluEventSpec names the 23 events and their return conventions, EluAlias.cpp registers them, and
+// tests/test_spell_hooks.cpp drives exactly this code on the fake world.
+//
+// Cost: the core asks the loader for every spell and every aura it creates. The loader answers from one lock-free hash
+// lookup per state (Engine::elunaEventMask / listeningElunaAny) and returns no script at all for a spell nobody
+// scripts, so an unscripted spell pays one lookup and no hook object.
+#pragma once
+
+#include "EluRouter.h"
+
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+namespace flh
+{
+class SpellDispatch
+{
+public:
+    using EngineFn = EluRouter::EngineFn;
+    explicit SpellDispatch(EngineFn engine) : _router(engine), _engine(std::move(engine)) { }
+
+    // The RegisterSpellEvent ids registered for this spell, as a bit per event id (1 << id), from the world state's
+    // registry. Every state loads the same script folder, so this is also the registration of a map state; a script
+    // that registers only inside a map-only branch is not attached (documented in eluna-mode.md).
+    uint32_t spellMask(uint32_t spellId) const;
+    // True when any handler of that family event is registered for any entry: the dummy effect events are keyed by the
+    // creature/game object/item the spell hits, not by the spell.
+    bool dummyListening(fl::EluKind kind, uint32_t event) const;
+    // creature DUMMY_EFFECT (30), gameobject DUMMY_EFFECT (3) or item DUMMY_EFFECT (1).
+    bool anyDummy() const;
+
+    // One spell/aura event: docs arguments after the numeric event id, run in the state of the caster's map.
+    fl::EventResult spell(uint32_t spellId, uint32_t event, std::vector<fl::EventValue>& args,
+                          std::optional<MapKey> scope) const;
+    // One dummy/script effect: the target family, the target (its entry keys the handler) and the docs arguments.
+    // `scope` is the spell's map (the item family has no map of its own).
+    fl::EventResult dummy(fl::EluKind kind, Subject const& target, uint32_t event, std::vector<fl::EventValue> args,
+                          std::optional<MapKey> scope) const;
+
+private:
+    EluRouter _router;
+    EngineFn _engine;
+};
+}  // namespace flh
