@@ -75,13 +75,11 @@ bool worldThread();
 fl::Access accessFor(fl::HandleData const& h);
 // The map an object is on now, from the host's own records (never by touching the object).
 bool currentMapOf(fl::HandleData const& h, uint32_t& mapId, uint32_t& instanceId);
-// Player map records: the hooks keep them, the world thread refreshes them every tick.
+// Player map records: the hooks keep them, the world thread refreshes them every tick from the world session list and
+// the object accessor's player store (a bot's session is not in the session list; every Player is in the store).
 void notePlayerMap(Player const* p);
 void forgetPlayerMap(Player const* p);
 void refreshPlayerMaps();
-
-// Iterates the players in the world (sessions with a Player).
-std::vector<Player*> onlinePlayers();
 
 bool isBot(Player const* p);
 }  // namespace flh

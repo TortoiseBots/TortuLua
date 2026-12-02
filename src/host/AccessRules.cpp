@@ -86,6 +86,19 @@ size_t PlayerMaps::size() const
     std::lock_guard<std::mutex> lock(_mutex);
     return _maps.size();
 }
+
+void refreshPlayerTable(PlayerMaps& maps, std::vector<PlayerPlacement> const& sessions,
+                        std::vector<PlayerPlacement> const& objects)
+{
+    // A player in both lists is stored once: replaceAll keys the table by GUID.
+    std::vector<std::pair<fl::Guid, MapKey>> all;
+    all.reserve(sessions.size() + objects.size());
+    for (PlayerPlacement const& p : sessions)
+        all.emplace_back(p.guid, p.key);
+    for (PlayerPlacement const& p : objects)
+        all.emplace_back(p.guid, p.key);
+    maps.replaceAll(all);
+}
 }  // namespace flh
 
 namespace flh

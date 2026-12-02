@@ -22,6 +22,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <shared_mutex>
 #include <thread>
 
 namespace flh
@@ -296,20 +297,25 @@ void forgetPlayerMap(Player const* p)
 
 void refreshPlayerMaps()
 {
-    std::vector<std::pair<fl::Guid, MapKey>> all;
-    for (Player* p : onlinePlayers())
-        all.emplace_back(fromGuid(p->GetGUID()), MapKey{p->GetMapId(), p->GetInstanceId()});
-    g_playerMaps.replaceAll(all);
-}
-
-std::vector<Player*> onlinePlayers()
-{
-    std::vector<Player*> out;
+    // The humans: a session per player.
+    std::vector<PlayerPlacement> sessions;
     for (auto const& pair : sWorld->GetAllSessions())
         if (Player* p = pair.second->GetPlayer())
             if (p->IsInWorld())
-                out.push_back(p);
-    return out;
+                sessions.push_back({fromGuid(p->GetGUID()), MapKey{p->GetMapId(), p->GetInstanceId()}});
+
+    // Every Player in the world, bots included: a bot logs in through the same handler (ObjectAccessor::AddObject in
+    // HandlePlayerLogin), but its session is kept by the bot module and never reaches sWorld->GetAllSessions(). The
+    // accessor's lock keeps the objects alive while they are read here (the world thread, maps idle).
+    std::vector<PlayerPlacement> objects;
+    {
+        std::shared_lock<std::shared_mutex> lock(*HashMapHolder<Player>::GetLock());
+        for (auto const& pair : ObjectAccessor::GetPlayers())
+            if (Player* p = pair.second; p && p->IsInWorld())
+                objects.push_back({fromGuid(p->GetGUID()), MapKey{p->GetMapId(), p->GetInstanceId()}});
+    }
+
+    refreshPlayerTable(g_playerMaps, sessions, objects);
 }
 
 bool isBot(Player const* p)
