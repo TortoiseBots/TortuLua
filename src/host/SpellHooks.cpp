@@ -1,5 +1,7 @@
 #include "SpellHooks.h"
 
+#include <algorithm>
+
 namespace flh
 {
 using fl::EluKind;
@@ -28,6 +30,45 @@ SpellTargets spellTargetsOnMap(std::vector<EventValue> const& items, std::option
         out.kept.push_back(*handle);
     }
     return out;
+}
+
+bool targetHookFits(TargetCategory category, TargetObject object, TargetReference reference, TargetHookKind kind)
+{
+    bool const area = kind == TargetHookKind::Area;
+    bool const dest = kind == TargetHookKind::Destination;
+    switch (category)
+    {
+        case TargetCategory::Channel: return !area;   // SINGLE: object and destination hooks both fit
+        case TargetCategory::Nearby: return true;     // BOTH
+        case TargetCategory::Cone:
+        case TargetCategory::Rect: return area;
+        case TargetCategory::Area:
+            return object == TargetObject::UnitAndDest ? (area || dest) : area;
+        case TargetCategory::Default:
+            switch (object)
+            {
+                case TargetObject::Src: return false;
+                case TargetObject::Dest: return dest;
+                default:
+                    switch (reference)
+                    {
+                        case TargetReference::Caster: return !area;
+                        case TargetReference::Target: return true;
+                        default: return false;
+                    }
+            }
+        case TargetCategory::Other: break;
+    }
+    return false;
+}
+
+bool effectHookFits(uint32_t effectName, std::vector<uint32_t> const& effectTypes)
+{
+    if (effectTypes.empty())
+        return false;
+    if (!effectName)   // SPELL_EFFECT_ANY / EFFECT_ALL
+        return true;
+    return std::find(effectTypes.begin(), effectTypes.end(), effectName) != effectTypes.end();
 }
 
 namespace

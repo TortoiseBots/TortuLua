@@ -124,6 +124,50 @@ bool hasDummyEffect(SpellInfo const* info)
     return false;
 }
 
+std::vector<uint32_t> effectTypes(SpellInfo const* info)
+{
+    std::vector<uint32_t> types;
+    if (info)
+        for (SpellEffectInfo const& effect : info->GetEffects())
+            types.push_back(static_cast<uint32_t>(effect.Effect));
+    return types;
+}
+
+flh::TargetCategory targetCategory(SpellImplicitTargetInfo const& info)
+{
+    switch (info.GetSelectionCategory())
+    {
+        case TARGET_SELECT_CATEGORY_CHANNEL: return flh::TargetCategory::Channel;
+        case TARGET_SELECT_CATEGORY_NEARBY: return flh::TargetCategory::Nearby;
+        case TARGET_SELECT_CATEGORY_CONE: return flh::TargetCategory::Cone;
+        case TARGET_SELECT_CATEGORY_RECT: return flh::TargetCategory::Rect;
+        case TARGET_SELECT_CATEGORY_AREA: return flh::TargetCategory::Area;
+        case TARGET_SELECT_CATEGORY_DEFAULT: return flh::TargetCategory::Default;
+        default: return flh::TargetCategory::Other;
+    }
+}
+
+flh::TargetObject targetObject(SpellImplicitTargetInfo const& info)
+{
+    switch (info.GetObjectType())
+    {
+        case TARGET_OBJECT_TYPE_SRC: return flh::TargetObject::Src;
+        case TARGET_OBJECT_TYPE_DEST: return flh::TargetObject::Dest;
+        case TARGET_OBJECT_TYPE_UNIT_AND_DEST: return flh::TargetObject::UnitAndDest;
+        default: return flh::TargetObject::Other;
+    }
+}
+
+flh::TargetReference targetReference(SpellImplicitTargetInfo const& info)
+{
+    switch (info.GetReferenceType())
+    {
+        case TARGET_REFERENCE_TYPE_CASTER: return flh::TargetReference::Caster;
+        case TARGET_REFERENCE_TYPE_TARGET: return flh::TargetReference::Target;
+        default: return flh::TargetReference::Other;
+    }
+}
+
 // One durable spell event: the docs' "event" is prepended by the engine; `args` are the documented arguments after it.
 EventResult fire(Spell* spell, uint32_t event, std::vector<EventValue> args)
 {
@@ -338,6 +382,10 @@ private:
 
 void forever_lua_spell_script::Register()
 {
+    std::vector<uint32_t> const types = effectTypes(_info);
+    // The generic effect hooks use EFFECT_ALL/SPELL_EFFECT_ANY: the core accepts them when the spell has an effect slot
+    // at all (EffectBase::CheckEffect), and rejects (and logs) them when it has none.
+    bool const anyEffect = flh::effectHookFits(SPELL_EFFECT_ANY, types);
     if (_mask & bit(1))
         OnCast += SpellCastFn(cast_event1);
     if (_mask & bit(10))
@@ -346,13 +394,13 @@ void forever_lua_spell_script::Register()
         BeforeCast += SpellCastFn(cast_event11);
     if (_mask & bit(12))
         AfterCast += SpellCastFn(cast_event12);
-    if (_mask & bit(16))
+    if ((_mask & bit(16)) && anyEffect)
         OnEffectLaunch += SpellEffectFn(launch, EFFECT_ALL, SPELL_EFFECT_ANY);
-    if (_mask & bit(17))
+    if ((_mask & bit(17)) && anyEffect)
         OnEffectLaunchTarget += SpellEffectFn(launchTarget, EFFECT_ALL, SPELL_EFFECT_ANY);
-    if (_mask & bit(19))
+    if ((_mask & bit(19)) && anyEffect)
         OnEffectHit += SpellEffectFn(hitEffect, EFFECT_ALL, SPELL_EFFECT_ANY);
-    if (_mask & bit(21))
+    if ((_mask & bit(21)) && anyEffect)
         OnEffectHitTarget += SpellEffectFn(hitTarget, EFFECT_ALL, SPELL_EFFECT_ANY);
     if (_mask & bit(18))
         OnCalculateResistAbsorb += SpellOnResistAbsorbCalculateFn(calcAbsorb);
@@ -362,43 +410,51 @@ void forever_lua_spell_script::Register()
         OnHit += SpellHitFn(hit_event22);
     if (_mask & bit(23))
         AfterHit += SpellHitFn(hit_event23);
-    if (_dummy)
-    {
+    // The dummy events only fit the effect type the spell really has: a hook bound to SPELL_EFFECT_SCRIPT_EFFECT on a
+    // spell without one is rejected by the core and logged on every cast.
+    if (_dummy && flh::effectHookFits(SPELL_EFFECT_DUMMY, types))
         OnEffectHitTarget += SpellEffectFn(dummyEffect, EFFECT_ALL, SPELL_EFFECT_DUMMY);
+    if (_dummy && flh::effectHookFits(SPELL_EFFECT_SCRIPT_EFFECT, types))
         OnEffectHitTarget += SpellEffectFn(dummyEffect, EFFECT_ALL, SPELL_EFFECT_SCRIPT_EFFECT);
-    }
     if ((_mask & bit(13)) || (_mask & bit(14)) || (_mask & bit(15)))
     {
         // A target-select hook is filtered by the spell's own target type (the core matches Handler::GetTarget() against
-        // the effect's TargetA/TargetB), and there is no wildcard value: register the types this spell really uses, once
-        // each. The effect index is pinned by the wrapper function (area0/area1/area2 ...).
+        // the effect's TargetA/TargetB) AND by its selection category (TargetHook::CheckEffect): a hook whose kind does
+        // not fit the category has an empty effect mask, is rejected, and is logged on every cast. Register only the
+        // kinds and types this spell really uses, once each. The effect index is pinned by the wrapper function
+        // (area0/area1/area2 ...).
         size_t const effects = _info ? std::min<size_t>(3, _info->GetEffects().size()) : 0;
         for (size_t i = 0; i < effects; ++i)
         {
             SpellEffectInfo const& effect = _info->GetEffect(SpellEffIndex(i));
-            std::vector<uint16> types;
+            std::vector<uint16> targets;
             auto collect = [&](uint32 type)
             {
-                if (type && std::find(types.begin(), types.end(), type) == types.end())
-                    types.push_back(static_cast<uint16>(type));
+                if (type && std::find(targets.begin(), targets.end(), type) == targets.end())
+                    targets.push_back(static_cast<uint16>(type));
             };
             collect(effect.TargetA.GetTarget());
             collect(effect.TargetB.GetTarget());
-            for (uint16 type : types)
+            for (uint16 type : targets)
             {
-                if (_mask & bit(13))
+                SpellImplicitTargetInfo const info(type);
+                flh::TargetCategory const category = targetCategory(info);
+                flh::TargetObject const object = targetObject(info);
+                flh::TargetReference const reference = targetReference(info);
+                if ((_mask & bit(13)) && flh::targetHookFits(category, object, reference, flh::TargetHookKind::Area))
                 {
                     if (i == 0) OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(area0, 0, type);
                     else if (i == 1) OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(area1, 1, type);
                     else OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(area2, 2, type);
                 }
-                if (_mask & bit(14))
+                if ((_mask & bit(14)) && flh::targetHookFits(category, object, reference, flh::TargetHookKind::Object))
                 {
                     if (i == 0) OnObjectTargetSelect += SpellObjectTargetSelectFn(object0, 0, type);
                     else if (i == 1) OnObjectTargetSelect += SpellObjectTargetSelectFn(object1, 1, type);
                     else OnObjectTargetSelect += SpellObjectTargetSelectFn(object2, 2, type);
                 }
-                if (_mask & bit(15))
+                if ((_mask & bit(15)) &&
+                    flh::targetHookFits(category, object, reference, flh::TargetHookKind::Destination))
                 {
                     if (i == 0) OnDestinationTargetSelect += SpellDestinationTargetSelectFn(dest0, 0, type);
                     else if (i == 1) OnDestinationTargetSelect += SpellDestinationTargetSelectFn(dest1, 1, type);

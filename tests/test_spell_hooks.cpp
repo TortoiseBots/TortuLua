@@ -183,6 +183,62 @@ TEST_CASE("C14: a target list keeps only live objects of the spell's own map ins
     CHECK(none.dropped == items.size());
 }
 
+TEST_CASE("C14: the target-hook kinds mirror the core's selection-category rules")
+{
+    using flh::TargetCategory;
+    using flh::TargetHookKind;
+    using flh::TargetObject;
+    using flh::TargetReference;
+    auto fits = [](TargetCategory category, TargetObject object, TargetReference reference, TargetHookKind kind) {
+        return flh::targetHookFits(category, object, reference, kind);
+    };
+    // CHANNEL (SINGLE): the object and destination hooks, never the area hook.
+    CHECK(fits(TargetCategory::Channel, TargetObject::Other, TargetReference::Other, TargetHookKind::Object));
+    CHECK(fits(TargetCategory::Channel, TargetObject::Other, TargetReference::Other, TargetHookKind::Destination));
+    CHECK_FALSE(fits(TargetCategory::Channel, TargetObject::Other, TargetReference::Other, TargetHookKind::Area));
+    // NEARBY (BOTH): every kind.
+    for (TargetHookKind kind : {TargetHookKind::Area, TargetHookKind::Object, TargetHookKind::Destination})
+        CHECK(fits(TargetCategory::Nearby, TargetObject::Other, TargetReference::Other, kind));
+    // CONE and RECT: the area hook only.
+    for (TargetCategory category : {TargetCategory::Cone, TargetCategory::Rect})
+    {
+        CHECK(fits(category, TargetObject::Other, TargetReference::Other, TargetHookKind::Area));
+        CHECK_FALSE(fits(category, TargetObject::Other, TargetReference::Other, TargetHookKind::Object));
+        CHECK_FALSE(fits(category, TargetObject::Other, TargetReference::Other, TargetHookKind::Destination));
+    }
+    // AREA: the area hook; a UNIT_AND_DEST target also fits the destination hook.
+    CHECK(fits(TargetCategory::Area, TargetObject::Other, TargetReference::Other, TargetHookKind::Area));
+    CHECK_FALSE(fits(TargetCategory::Area, TargetObject::Other, TargetReference::Other, TargetHookKind::Object));
+    CHECK_FALSE(fits(TargetCategory::Area, TargetObject::Other, TargetReference::Other, TargetHookKind::Destination));
+    CHECK(fits(TargetCategory::Area, TargetObject::UnitAndDest, TargetReference::Other, TargetHookKind::Destination));
+    CHECK_FALSE(fits(TargetCategory::Area, TargetObject::UnitAndDest, TargetReference::Other, TargetHookKind::Object));
+    // DEFAULT: SRC fits nothing, DEST fits the destination hook, a caster reference the object and destination hooks, a
+    // target reference every kind.
+    CHECK_FALSE(fits(TargetCategory::Default, TargetObject::Src, TargetReference::Caster, TargetHookKind::Object));
+    CHECK(fits(TargetCategory::Default, TargetObject::Dest, TargetReference::Other, TargetHookKind::Destination));
+    CHECK_FALSE(fits(TargetCategory::Default, TargetObject::Dest, TargetReference::Other, TargetHookKind::Area));
+    CHECK(fits(TargetCategory::Default, TargetObject::Other, TargetReference::Caster, TargetHookKind::Object));
+    CHECK(fits(TargetCategory::Default, TargetObject::Other, TargetReference::Caster, TargetHookKind::Destination));
+    CHECK_FALSE(fits(TargetCategory::Default, TargetObject::Other, TargetReference::Caster, TargetHookKind::Area));
+    for (TargetHookKind kind : {TargetHookKind::Area, TargetHookKind::Object, TargetHookKind::Destination})
+        CHECK(fits(TargetCategory::Default, TargetObject::Other, TargetReference::Target, kind));
+    // An unknown category fits nothing.
+    CHECK_FALSE(fits(TargetCategory::Other, TargetObject::Other, TargetReference::Target, TargetHookKind::Area));
+}
+
+TEST_CASE("C14: an effect hook is registered only for an effect the spell has")
+{
+    // SPELL_EFFECT_DUMMY = 3 and SPELL_EFFECT_SCRIPT_EFFECT = 77 in the pinned core.
+    CHECK(flh::effectHookFits(3, {3}));
+    CHECK_FALSE(flh::effectHookFits(77, {3}));
+    CHECK_FALSE(flh::effectHookFits(3, {77, 6}));
+    CHECK(flh::effectHookFits(77, {3, 77}));
+    // SPELL_EFFECT_ANY (0): every slot the spell has, none when it has no effect at all.
+    CHECK(flh::effectHookFits(0, {0}));
+    CHECK(flh::effectHookFits(0, {3}));
+    CHECK_FALSE(flh::effectHookFits(0, {}));
+}
+
 TEST_CASE("C9: the dummy effect reaches the creature, game object and item families")
 {
     SpellRig rig(kSpell | kC1 | kC2);

@@ -30,6 +30,44 @@ struct SpellTargets
 SpellTargets spellTargetsOnMap(std::vector<fl::EventValue> const& items, std::optional<MapKey> spellMap,
                                std::function<std::optional<MapKey>(fl::HandleData const&)> const& resolve);
 
+// The core's TargetHook::CheckEffect selection-category rule, as plain values: a target-select handler is only bound to
+// a hook the core accepts, or SpellScript::_Validate logs an error for it on every cast.
+enum class TargetCategory : uint8_t
+{
+    Other,     // NYI, TRAJ (no target hook fits)
+    Channel,   // SINGLE
+    Nearby,    // BOTH
+    Cone,
+    Rect,
+    Area,
+    Default
+};
+enum class TargetObject : uint8_t
+{
+    Other,
+    Src,
+    Dest,
+    UnitAndDest
+};
+enum class TargetReference : uint8_t
+{
+    Other,
+    Caster,
+    Target
+};
+enum class TargetHookKind : uint8_t
+{
+    Area,
+    Object,
+    Destination
+};
+bool targetHookFits(TargetCategory category, TargetObject object, TargetReference reference, TargetHookKind kind);
+
+// The core's EffectBase::CheckEffect for an effect name over the spell's effect list: EFFECT_ALL/SPELL_EFFECT_ANY (0)
+// fits every slot the spell has; a concrete name only fits an effect of that type. A hook whose mask is zero is
+// rejected and logged on every cast, so the adapter registers it only when this answers true.
+bool effectHookFits(uint32_t effectName, std::vector<uint32_t> const& effectTypes);
+
 class SpellDispatch
 {
 public:
