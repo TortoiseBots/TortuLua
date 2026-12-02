@@ -6,9 +6,11 @@
   `SpellScript`/`AuraScript` to a spell only when at least one Lua handler is registered for its id, so an unscripted
   spell pays no hook object. All 23 `RegisterSpellEvent` events forward the documented arguments (spell/aura/effect
   handles, effect index, target list, proc info) and returns (prevent application/tick/effect handling, cast result,
-  amounts, destination). The dummy/script effect events of the creature (30), game object (3) and item (1) families fire
-  for the spell's target through the same loader. Everything compiles out on 0.1.39.1 and 0.1.40 (detection bits: the
-  mask is 511 on 0.1.41, 127 on 0.1.40, 28 on 0.1.39.1).
+  amounts, destination). Everything compiles out on 0.1.39.1 and 0.1.40 (detection bits: the mask is 511 on 0.1.41,
+  127 on 0.1.40, 28 on 0.1.39.1).
+* **Dummy and script effect events (C9, ForeverCore 0.1.41):** the `SPELL_EFFECT_DUMMY` and `SPELL_EFFECT_SCRIPT_EFFECT`
+  events of the creature (30), game object (3) and item (1) families fire for the spell's target through the same loader;
+  they are armed only when a handler for the family exists.
 * **Instance LOAD and CHECK_ENCOUNTER (C11, ForeverCore 0.1.41):** `RegisterMapEvent(map_id, 2|7, fn)` on a dungeon or
   raid map and `RegisterInstanceEvent(instance_id, 2|7, fn)` work without a database-bound `InstanceMapScript`. LOAD is
   queued from the core's map-creation call and its `instance_data` is the instance save payload string (or `nil`);

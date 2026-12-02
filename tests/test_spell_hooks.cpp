@@ -156,6 +156,45 @@ TEST_CASE("C14: a target-select handler changes the targets table in place")
     CHECK(kept->guid == second.guid);
 }
 
+TEST_CASE("C9: the dummy effect reaches the creature, game object and item families")
+{
+    SpellRig rig(kSpell | kC1 | kC2);
+    CHECK_FALSE(rig.dispatch.anyDummy());
+    rig.ok("log = {}\n"
+           "RegisterCreatureEvent(77, 30, function(e, caster, spell, eff, creature) log[#log+1] = 'c' .. e .. ':' .. "
+           "spell .. ':' .. eff .. ':' .. creature:GetGUIDLow() end)\n"
+           "RegisterGameObjectEvent(88, 3, function(e, caster, spell, eff, go) log[#log+1] = 'g' .. e .. ':' .. "
+           "go:GetGUIDLow() return true end)\n"
+           "RegisterItemEvent(3, 1, function(e, caster, spell, eff, item) log[#log+1] = 'i' .. e end)");
+    CHECK(rig.dispatch.anyDummy());
+
+    fl::HandleData const caster = FakeHost::creature(5, 1);
+    fl::HandleData const creature = FakeHost::creature(1, 1, 0, 77);
+    fl::HandleData const go = FakeHost::gameObject(2, 1, 0, 88);
+    fl::HandleData const item = FakeHost::item(3);
+    rig.host.add(caster, fl::ObjectInfo());
+    rig.host.add(creature, fl::ObjectInfo());
+    rig.host.add(go, fl::ObjectInfo());
+    rig.host.add(item, fl::ObjectInfo());
+
+    std::vector<fl::EventValue> dummyCreature{fl::EventValue(caster), fl::EventValue(100), fl::EventValue(1),
+                                              fl::EventValue(creature)};
+    CHECK_FALSE(rig.dispatch.dummy(fl::EluKind::Creature, flh::Subject{creature, 77}, 30, std::move(dummyCreature),
+                                   kMap)
+                    .handled);
+    std::vector<fl::EventValue> dummyGo{fl::EventValue(caster), fl::EventValue(100), fl::EventValue(2),
+                                       fl::EventValue(go)};
+    CHECK(rig.dispatch.dummy(fl::EluKind::GameObject, flh::Subject{go, 88}, 3, std::move(dummyGo), kMap).handled);
+    std::vector<fl::EventValue> dummyItem{fl::EventValue(caster), fl::EventValue(100), fl::EventValue(0),
+                                         fl::EventValue(item)};
+    CHECK_FALSE(rig.dispatch.dummy(fl::EluKind::Item, flh::Subject{item, 3}, 1, std::move(dummyItem), kMap).handled);
+    CHECK(rig.ok("return table.concat(log, ',')") == "c30:100:1:1,g3:2,i1");
+
+    // No dummy handler at all: the loader attaches nothing.
+    rig.ok("ClearCreatureEvents() ClearGameObjectEvents() ClearItemEvents()");
+    CHECK_FALSE(rig.dispatch.anyDummy());
+}
+
 TEST_CASE("C11: instance LOAD queues the save payload for the map and instance families; CHECK_ENCOUNTER answers now")
 {
     SpellRig rig(kInstance);
