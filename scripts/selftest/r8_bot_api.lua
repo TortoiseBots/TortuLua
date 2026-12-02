@@ -3,6 +3,10 @@
 -- Setup: a server with the bot provider, at least one bot logged in and in the world. The snapshot
 -- repeats every 15 s when the bot set changes, so logging a bot in after the script loads is fine.
 --
+-- Bot:GetGUID() answers the host's guidToString text (ObjectGuid::ToString), not Object:GetGUID()'s
+-- 32-digit hex: "Player-<realm>-<counter in hex>", e.g. "Player-70-0000000C". The check below accepts
+-- that documented form (the counter is zero-padded to at least 8 hex digits).
+--
 -- Expected log lines (grep "Eluna selftest R8:"):
 --   Eluna selftest R8: PASS bot <name> name=... guid=... level=... class=... role=... forced=...
 --       spec=... engine=... state=... alive=... combat=... valid=... master=... commander=...
@@ -23,6 +27,12 @@ local function call(fn, ...)
         return nil, value
     end
     return value, nil
+end
+
+-- The engine's guid string for a player: ObjectGuid::ToString writes "Player-<realm>-<counter>",
+-- the counter in hex, zero-padded to at least 8 digits (ObjectGuid.cpp, FormatPlayer).
+local function is_player_guid_text(guid)
+    return type(guid) == 'string' and guid:match('^Player%-%d+%-%x%x%x%x%x%x%x%x+$') ~= nil
 end
 
 local function player_name(player)
@@ -117,7 +127,7 @@ local function dump(reason)
         local valid = add('valid', function() return bot:IsValid() end)
 
         need(type(name) == 'string' and #name > 0)
-        need(type(guid) == 'string' and #guid == 32 and guid:match('^%x+$') ~= nil)
+        need(is_player_guid_text(guid))
         need(type(level) == 'number' and level >= 1 and level <= 60)
         need(type(class) == 'number' and class >= 1 and class <= 11)
         need(type(role) == 'string')

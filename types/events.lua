@@ -66,15 +66,15 @@ PlayerEvents = {
     REPUTATION_CHANGE = 15,
     TALENTS_CHANGE = 16,
     TALENTS_RESET = 17,
-    ---@deprecated needs core hook C6
+    ---a changed message is written back; a false return cannot block it (the core's OnChat hook is void)
     CHAT = 18,
-    ---@deprecated needs core hook C6
+    ---a changed message is written back; a false return cannot block it (the core's OnChat hook is void)
     WHISPER = 19,
-    ---@deprecated needs core hook C6
+    ---a changed message is written back; a false return cannot block it (the core's OnChat hook is void)
     GROUP_CHAT = 20,
-    ---@deprecated needs core hook C6
+    ---a changed message is written back; a false return cannot block it (the core's OnChat hook is void)
     GUILD_CHAT = 21,
-    ---@deprecated needs core hook C6
+    ---a changed message is written back; a false return cannot block it (the core's OnChat hook is void)
     CHANNEL_CHAT = 22,
     ---@deprecated needs core hook C5
     EMOTE = 23,
@@ -288,9 +288,9 @@ MapEvents = {
     LOAD = 2,
     UPDATE = 3,
     PLAYER_ENTER = 4,
-    ---@deprecated needs core hook C11
+    ---dungeon and raid maps only (C11): the C1 add hook forwards it; registering it for a world map raises
     CREATURE_CREATE = 5,
-    ---@deprecated needs core hook C11
+    ---dungeon and raid maps only (C11): the C2 add hook forwards it; registering it for a world map raises
     GAMEOBJECT_CREATE = 6,
     ---@deprecated needs core hook C11
     CHECK_ENCOUNTER = 7,
@@ -298,14 +298,17 @@ MapEvents = {
 
 ---@enum InstanceEvents
 InstanceEvents = {
+    ---@deprecated needs core hook C11
     INITIALIZE = 1,
     ---@deprecated needs core hook C11
     LOAD = 2,
+    ---@deprecated needs core hook C11
     UPDATE = 3,
+    ---@deprecated needs core hook C11
     PLAYER_ENTER = 4,
-    ---@deprecated needs core hook C11
+    ---dungeon and raid maps (C11) via the C1 add hook; the argument is the instance's own map
     CREATURE_CREATE = 5,
-    ---@deprecated needs core hook C11
+    ---dungeon and raid maps (C11) via the C2 add hook; the argument is the instance's own map
     GAMEOBJECT_CREATE = 6,
     ---@deprecated needs core hook C11
     CHECK_ENCOUNTER = 7,

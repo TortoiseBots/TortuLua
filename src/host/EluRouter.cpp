@@ -1,6 +1,7 @@
 #include "EluRouter.h"
 #include "HookQueue.h"
 
+#include <algorithm>
 #include <chrono>
 
 namespace flh
@@ -311,11 +312,18 @@ void EluRouter::reportDrops(MapKey key, uint64_t nowMs, uint64_t minIntervalMs) 
 }
 
 // One queued core-hook event, run on the calling thread (the map's update or the world update) after the core's hook stack
-// has unwound. Returns false when the event was not run (dropped, or followed a player to another map).
+// has unwound. Returns false when the event was not run (dropped, or followed a player to another map). A group
+// (DeferredEvent::extra) is checked for a gone subject ONCE, before any part runs: a part that needs the object (the ADD
+// of the same callback) is skipped when it is gone, while a create part (needsObject false) still runs with the captured
+// handle, because the core's create notification was synchronous.
 bool EluRouter::runQueued(MapKey key, DeferredEvent& ev) const
 {
-    std::shared_ptr<fl::Engine> e = (ev.needsObject && ev.subject) ? engine(ev.kind, key) : nullptr;
-    if (ev.needsObject && ev.subject && ev.subject->kind == fl::ObjKind::Player)
+    bool needsLiveness = ev.needsObject;
+    for (DeferredEvent const& part : ev.extra)
+        needsLiveness = needsLiveness || part.needsObject;
+    std::shared_ptr<fl::Engine> e = (needsLiveness && ev.subject) ? engine(ev.kind, key) : nullptr;
+    bool alive = true;
+    if (needsLiveness && ev.subject && ev.subject->kind == fl::ObjKind::Player)
     {
         // A player event is resolved by GUID NOW, in the map the player is in now (the hook ran inside
         // Map::AddPlayerToMap, before the core registers a logging-in player in its player table, so a lookup at that
@@ -357,20 +365,33 @@ bool EluRouter::runQueued(MapKey key, DeferredEvent& ev) const
                     h->instanceId = instanceId;
                 }
     }
-    else if (ev.needsObject && ev.subject)
+    else if (needsLiveness && ev.subject)
     {
         // The GUID is looked up again now: the hook ran when the object was in the world, this is a later update (or the
-        // replay of a map that was being created). An object that is gone drops every event except a REMOVE.
-        if (e && !e->host().objectInWorld(*ev.subject))
+        // replay of a map that was being created). An object that is gone skips the parts that need it (ADD/REMOVE); a
+        // create part of the same callback still runs.
+        alive = !e || e->host().objectInWorld(*ev.subject);
+        if (!alive && e)
         {
-            e->host().log(fl::LogLevel::Debug, std::string("ForeverLua: a queued ") + fl::eluKindName(ev.kind) +
-                                                   " event " + std::to_string(ev.event) +
+            DeferredEvent const& first = ev.needsObject ? ev : *std::find_if(
+                ev.extra.begin(), ev.extra.end(), [](DeferredEvent const& p) { return p.needsObject; });
+            e->host().log(fl::LogLevel::Debug, std::string("ForeverLua: a queued ") + fl::eluKindName(first.kind) +
+                                                   " event " + std::to_string(first.event) +
                                                    " was dropped: the object is gone");
-            return false;
         }
     }
-    runDeferred(*this, key, ev);
-    return true;
+    bool ran = false;
+    if (!ev.needsObject || alive)
+    {
+        runDeferred(*this, key, ev);
+        ran = true;
+    }
+    // The events of the same core callback: no second liveness check (the object may have been despawned by the handler
+    // above; the later events still fire there, with a handle that then no longer resolves).
+    for (DeferredEvent& part : ev.extra)
+        if (!part.needsObject || alive)
+            runDeferred(*this, key, part);
+    return ran;
 }
 
 size_t EluRouter::replayCreation(MapKey key) const
@@ -388,11 +409,17 @@ size_t EluRouter::replayCreation(MapKey key) const
 
 void EluRouter::queueHook(bool creating, MapKey key, uint64_t nowMs, EluKind kind, uint32_t entry, uint32_t event,
                           std::vector<EventValue> args, std::optional<fl::HandleData> subject, bool needsObject,
-                          bool followPlayer) const
+                          bool followPlayer, std::vector<DeferredEvent> extra) const
 {
     DeferredEvent ev = deferred(kind, entry, event, std::move(args), std::move(subject));
     ev.needsObject = needsObject;
     ev.followPlayer = followPlayer;
+    for (DeferredEvent& part : extra)
+    {
+        part.subject = ev.subject;   // the same handle (and unique-creature routing) as the event that carries the group
+        part.followPlayer = false;
+    }
+    ev.extra = std::move(extra);
     if (creating)
     {
         if (!creationQueue().deferCreation(key, std::move(ev), nowMs))   // under the core's map lock: no Lua

@@ -107,6 +107,15 @@ EVENT_NOTES = {
     ("item", 3): "fires for items whose ScriptName is forever_lua_item",
     ("item", 4): "fires for items whose ScriptName is forever_lua_item",
     ("item", 5): "fires for items whose ScriptName is forever_lua_item",
+    ("player", 18): "a changed message is written back; a false return cannot block it (the core's OnChat hook is void)",
+    ("player", 19): "a changed message is written back; a false return cannot block it (the core's OnChat hook is void)",
+    ("player", 20): "a changed message is written back; a false return cannot block it (the core's OnChat hook is void)",
+    ("player", 21): "a changed message is written back; a false return cannot block it (the core's OnChat hook is void)",
+    ("player", 22): "a changed message is written back; a false return cannot block it (the core's OnChat hook is void)",
+    ("map", 5): "dungeon and raid maps only (C11): the C1 add hook forwards it; registering it for a world map raises",
+    ("map", 6): "dungeon and raid maps only (C11): the C2 add hook forwards it; registering it for a world map raises",
+    ("instance", 5): "dungeon and raid maps (C11) via the C1 add hook; the argument is the instance's own map",
+    ("instance", 6): "dungeon and raid maps (C11) via the C2 add hook; the argument is the instance's own map",
 }
 
 # Engine caveats of a documented name, from README.md ('Eluna mode') and knowledge/modes/eluna-mode.md.
@@ -178,6 +187,11 @@ GLOBAL_NOTES = {
     "GetUnitGUID": "returns the 32-digit hex guid (same form as Object:GetGUID); optional third mapId defaults to 0 "
                    "(required to match spawns off map 0)",
     "RegisterSpellEvent": "accepts spell event registrations as honest stubs (all 23 events need core hook C14)",
+    "RegisterInstanceEvent": "works for CREATURE_CREATE (5) and GAMEOBJECT_CREATE (6) when the core has the C1/C2 "
+                             "hooks (0.1.40); every other event still needs core hook C11. An instance id is the core's "
+                             "runtime id and is reused, including by a later run of the same dungeon, so a handler that "
+                             "keeps per-run state re-registers for each run and clears it (ClearInstanceEvents) when "
+                             "the run ends",
 }
 
 STUB_MARKERS = [
@@ -1092,8 +1106,9 @@ class Coverage:
             "",
             "Status is computed for the pinned core **with** the C1-C4 core hooks (ForeverCore 0.1.40, detection mask "
             "127): those events fire globally, without the ScriptName interim path. An event whose notification still "
-            "needs a hook the core lacks registers and logs `needs core hook Cn` once; `Requires` names that hook, and "
-            "C5-C14 have no path on this core.",
+            "needs a hook the core lacks registers and logs `needs core hook Cn` once; `Requires` names that hook. "
+            "C5-C14 have no core hook on this pin, with one exception: C11's CREATURE_CREATE and GAMEOBJECT_CREATE on "
+            "dungeon and raid maps are forwarded from the C1/C2 add hooks.",
             "",
             "Status legend: **implemented** = registered and works; **stub** = the call or the registration raises the "
             "documented error (`not available on Classic 1.60`, `not available on this core`, `needs core hook Cn`); "
@@ -1164,7 +1179,8 @@ class Coverage:
                 "`createClass` calls.",
                 "* Events: the `SpecRow` tables of `EluAlias.cpp`, joined to the families by `eluEventSpec`; the hook "
                 "note comes from `hookGapFor` and the Classic-era note from `classicStubFor` (`EluCommon.cpp`), "
-                "evaluated for the pinned core (ForeverCore 0.1.40: C1-C4 present, C5-C14 absent).",
+                "evaluated for the pinned core (ForeverCore 0.1.40: C1-C4 present, C5-C14 absent except the C11 create "
+                "events forwarded from C1/C2).",
                 "* Stub detection: the registered C++ function (or the single function it only forwards to) raises "
                 "`not available on Classic 1.60`, `needs core hook Cn` or `not available on this server`; a name "
                 "registered with `addCoreStubMethod` or raising `not available on this core` is a core stub.", ""]

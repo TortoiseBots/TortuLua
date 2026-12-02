@@ -1,7 +1,8 @@
 // Map events of E2: one WorldMapScript per world (continent) map, registered at module load (before
 // MapManager::Initialize creates any map). Every callback runs on the thread updating that map and fires the Map family
 // (keyed by the map id) and the server's own map events (17/18/21/22/23) through flh::EluRouter, inside the map's scope.
-// Dungeon and raid maps are not reachable at this core (the core's InstanceMapScript is database-bound; core hook C11).
+// Dungeon and raid maps get no script (the core's InstanceMapScript is database-bound); their CREATURE_CREATE and
+// GAMEOBJECT_CREATE events are forwarded by the C1/C2 add hooks (core hook C11 on ForeverCore 0.1.40).
 #include "EluRouter.h"
 #include "GameAccess.h"
 #include "Module.h"
@@ -132,7 +133,7 @@ void AddSC_forever_lua_maps()
             new forever_lua_world_map(i);
         // Dungeons and raids get no script: the core's InstanceMapScript is bound to instance_template.script in the
         // database, so a module script object would never be called (and would only add an unreferenced script name per
-        // dungeon). Their map events need core hook C11; RegisterInstanceEvent and RegisterMapEvent on such a map raise
-        // that error at registration.
+        // dungeon). Their CREATURE_CREATE / GAMEOBJECT_CREATE events come from the C1/C2 add hooks (C11 on 0.1.40); LOAD
+        // and CHECK_ENCOUNTER still need the core's InstanceScript forwarding.
     }
 }

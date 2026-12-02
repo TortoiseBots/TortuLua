@@ -253,8 +253,8 @@
    "status": "implemented"
   },
   "RegisterInstanceEvent": {
-   "status": "stub",
-   "note": "stub: needs core hook C11"
+   "status": "implemented",
+   "note": "works for CREATURE_CREATE (5) and GAMEOBJECT_CREATE (6) when the core has the C1/C2 hooks (0.1.40); every other event still needs core hook C11. An instance id is the core's runtime id and is reused, including by a later run of the same dungeon, so a handler that keeps per-run state re-registers for each run and clears it (ClearInstanceEvents) when the run ends"
   },
   "RegisterItemEvent": {
    "status": "implemented"
@@ -5328,34 +5328,34 @@
     "requires": null
    },
    "18": {
-    "status": "stub",
+    "status": "implemented",
     "name": "CHAT",
-    "note": "stub: needs core hook C6",
-    "requires": "C6"
+    "requires": null,
+    "note": "a changed message is written back; a false return cannot block it (the core's OnChat hook is void)"
    },
    "19": {
-    "status": "stub",
+    "status": "implemented",
     "name": "WHISPER",
-    "note": "stub: needs core hook C6",
-    "requires": "C6"
+    "requires": null,
+    "note": "a changed message is written back; a false return cannot block it (the core's OnChat hook is void)"
    },
    "20": {
-    "status": "stub",
+    "status": "implemented",
     "name": "GROUP_CHAT",
-    "note": "stub: needs core hook C6",
-    "requires": "C6"
+    "requires": null,
+    "note": "a changed message is written back; a false return cannot block it (the core's OnChat hook is void)"
    },
    "21": {
-    "status": "stub",
+    "status": "implemented",
     "name": "GUILD_CHAT",
-    "note": "stub: needs core hook C6",
-    "requires": "C6"
+    "requires": null,
+    "note": "a changed message is written back; a false return cannot block it (the core's OnChat hook is void)"
    },
    "22": {
-    "status": "stub",
+    "status": "implemented",
     "name": "CHANNEL_CHAT",
-    "note": "stub: needs core hook C6",
-    "requires": "C6"
+    "requires": null,
+    "note": "a changed message is written back; a false return cannot block it (the core's OnChat hook is void)"
    },
    "23": {
     "status": "stub",
@@ -5982,16 +5982,16 @@
     "requires": null
    },
    "5": {
-    "status": "stub",
+    "status": "implemented",
     "name": "CREATURE_CREATE",
-    "note": "stub: needs core hook C11",
-    "requires": "C11"
+    "requires": null,
+    "note": "dungeon and raid maps only (C11): the C1 add hook forwards it; registering it for a world map raises"
    },
    "6": {
-    "status": "stub",
+    "status": "implemented",
     "name": "GAMEOBJECT_CREATE",
-    "note": "stub: needs core hook C11",
-    "requires": "C11"
+    "requires": null,
+    "note": "dungeon and raid maps only (C11): the C2 add hook forwards it; registering it for a world map raises"
    },
    "7": {
     "status": "stub",
@@ -6002,9 +6002,10 @@
   },
   "instance": {
    "1": {
-    "status": "implemented",
+    "status": "stub",
     "name": "INITIALIZE",
-    "requires": null
+    "note": "stub: needs core hook C11",
+    "requires": "C11"
    },
    "2": {
     "status": "stub",
@@ -6013,26 +6014,28 @@
     "requires": "C11"
    },
    "3": {
-    "status": "implemented",
+    "status": "stub",
     "name": "UPDATE",
-    "requires": null
+    "note": "stub: needs core hook C11",
+    "requires": "C11"
    },
    "4": {
-    "status": "implemented",
+    "status": "stub",
     "name": "PLAYER_ENTER",
-    "requires": null
+    "note": "stub: needs core hook C11",
+    "requires": "C11"
    },
    "5": {
-    "status": "stub",
+    "status": "implemented",
     "name": "CREATURE_CREATE",
-    "note": "stub: needs core hook C11",
-    "requires": "C11"
+    "requires": null,
+    "note": "dungeon and raid maps (C11) via the C1 add hook; the argument is the instance's own map"
    },
    "6": {
-    "status": "stub",
+    "status": "implemented",
     "name": "GAMEOBJECT_CREATE",
-    "note": "stub: needs core hook C11",
-    "requires": "C11"
+    "requires": null,
+    "note": "dungeon and raid maps (C11) via the C2 add hook; the argument is the instance's own map"
    },
    "7": {
     "status": "stub",
