@@ -26,6 +26,10 @@ class WorldObject;
 
 namespace flh
 {
+class TransientStore;
+// The host's store of transient handles (Spell, Aura, AuraEffect, ElunaProcInfo): per thread, and per native hook scope.
+TransientStore& transient();
+
 // A Spell, Aura, AuraEffect or ProcEventInfo object of the running Lua call: transient handles that resolve only inside
 // that call.
 fl::HandleData handleForSpell(Spell* spell);

@@ -63,10 +63,11 @@ enum class TargetHookKind : uint8_t
 };
 bool targetHookFits(TargetCategory category, TargetObject object, TargetReference reference, TargetHookKind kind);
 
-// The core's EffectBase::CheckEffect for an effect name over the spell's effect list: EFFECT_ALL/SPELL_EFFECT_ANY (0)
-// fits every slot the spell has; a concrete name only fits an effect of that type. A hook whose mask is zero is
-// rejected and logged on every cast, so the adapter registers it only when this answers true.
-bool effectHookFits(uint32_t effectName, std::vector<uint32_t> const& effectTypes);
+// The core's EffectBase::CheckEffect for an effect name over the spell's effect list. `wildcard` is the core's
+// SPELL_EFFECT_ANY: it fits the spell when an effect slot has a nonzero effect (the core skips empty slots and logs a
+// hook whose mask is zero). A concrete name (including SPELL_EFFECT_NONE 0) only fits an effect of that type, so the
+// adapter registers a hook only when this answers true.
+bool effectHookFits(uint32_t effectName, uint32_t wildcard, std::vector<uint32_t> const& effectTypes);
 
 // A handler's double, clamped into the integer field it overrides (converting an out-of-range double is undefined).
 uint32_t clampToUint32(double value);

@@ -7,11 +7,13 @@
 #include "GameAccess.h"
 #include "Module.h"
 #include "SpellHooks.h"
+#include "TransientStore.h"
 
 #include "fl_core_hooks.h"
 
 #include "Creature.h"
 #include "GameObject.h"
+#include "GridDefines.h"
 #include "Item.h"
 #include "Log.h"
 #include "Map.h"
@@ -25,6 +27,8 @@
 #include "Unit.h"
 
 #include <algorithm>
+#include <cfloat>
+#include <cmath>
 #include <list>
 #include <memory>
 #include <optional>
@@ -169,7 +173,7 @@ flh::TargetReference targetReference(SpellImplicitTargetInfo const& info)
 }
 
 // One durable spell event: the docs' "event" is prepended by the engine; `args` are the documented arguments after it.
-EventResult fire(Spell* spell, uint32_t event, std::vector<EventValue> args)
+EventResult fire(Spell* spell, uint32_t event, std::vector<EventValue>& args)
 {
     if (!spell || !spell->GetSpellInfo())
         return EventResult();
@@ -206,13 +210,15 @@ private:
     }
     void cast(uint32_t event)
     {
+        flh::TransientScope scope(flh::transient());
         std::vector<EventValue> args{EventValue(flh::handleForSpell(GetSpell())), EventValue(false)};
-        fire(GetSpell(), event, std::move(args));
+        fire(GetSpell(), event, args);
     }
     SpellCastResult checkCast()
     {
+        flh::TransientScope scope(flh::transient());
         std::vector<EventValue> args{EventValue(flh::handleForSpell(GetSpell()))};
-        EventResult r = fire(GetSpell(), 10, std::move(args));
+        EventResult r = fire(GetSpell(), 10, args);
         if (!r.hasValue)
             return SPELL_CAST_OK;
         if (r.value < SPELL_CAST_OK || r.value > SPELL_FAILED_UNKNOWN)
@@ -224,14 +230,16 @@ private:
     }
     void effect(uint32_t event, SpellEffIndex effIndex, int32_t mode)
     {
+        flh::TransientScope scope(flh::transient());
         std::vector<EventValue> args{EventValue(flh::handleForSpell(GetSpell())), EventValue(static_cast<int64_t>(effIndex)),
                                      EventValue(mode)};
-        EventResult r = fire(GetSpell(), event, std::move(args));
+        EventResult r = fire(GetSpell(), event, args);
         if (r.handled)
             PreventHitDefaultEffect(effIndex);
     }
     void areaTarget(SpellEffIndex effIndex, std::list<WorldObject*>& targets)
     {
+        flh::TransientScope scope(flh::transient());
         auto list = std::make_shared<EventList>();
         list->items.reserve(targets.size());
         for (WorldObject* target : targets)
@@ -259,6 +267,7 @@ private:
     }
     void objectTarget(SpellEffIndex effIndex, WorldObject*& target)
     {
+        flh::TransientScope scope(flh::transient());
         // The hook hands the target to Lua: an object of another map would be touched by this map's thread.
         if (target && mapOf(target) != spellScope(GetSpell()))
         {
@@ -267,10 +276,11 @@ private:
         }
         std::vector<EventValue> args{EventValue(flh::handleForSpell(GetSpell())),
                                      EventValue(static_cast<int64_t>(effIndex)), objectValue(target)};
-        fire(GetSpell(), 14, std::move(args));
+        fire(GetSpell(), 14, args);
     }
     void destinationTarget(SpellEffIndex effIndex, SpellDestination& target)
     {
+        flh::TransientScope scope(flh::transient());
         WorldLocation const& pos = target._position;
         std::vector<EventValue> args{EventValue(flh::handleForSpell(GetSpell())),
                                      EventValue(static_cast<int64_t>(effIndex)),
@@ -286,18 +296,27 @@ private:
         if (!numberOf(r.values[0], mapId) || !numberOf(r.values[1], x) || !numberOf(r.values[2], y) ||
             !numberOf(r.values[3], z) || !numberOf(r.values[4], o))
             return;
-        // A destination on another map would be resolved by this map's thread: refuse the override.
+        // A destination on another map would be resolved by this map's thread: refuse the override. The coordinates must
+        // survive the narrowing and be a valid map coordinate, or the original destination stays.
         std::optional<flh::MapKey> const here = spellScope(GetSpell());
-        if (!here || mapId != static_cast<double>(here->map))
+        auto fits = [](double value) { return std::isfinite(value) && std::fabs(value) <= static_cast<double>(FLT_MAX); };
+        if (!here || mapId != static_cast<double>(here->map) || !fits(x) || !fits(y) || !fits(z) || !fits(o))
         {
             warnDroppedTargets("destination", 1);
             return;
         }
-        target._position = WorldLocation(static_cast<uint32>(mapId), static_cast<float>(x), static_cast<float>(y),
-                                         static_cast<float>(z), static_cast<float>(o));
+        float const fx = static_cast<float>(x), fy = static_cast<float>(y), fz = static_cast<float>(z);
+        float const fo = static_cast<float>(o);
+        if (!Trinity::IsValidMapCoord(fx, fy, fz, fo))
+        {
+            warnDroppedTargets("destination", 1);
+            return;
+        }
+        target._position = WorldLocation(static_cast<uint32>(mapId), fx, fy, fz, fo);
     }
     void calcAbsorb(DamageInfo const& damageInfo, uint32& resistAmount, int32& absorbAmount)
     {
+        flh::TransientScope scope(flh::transient());
         std::vector<EventValue> args{EventValue(flh::handleForSpell(GetSpell())), unitValue(damageInfo.GetAttacker()),
                                      unitValue(damageInfo.GetVictim()),
                                      EventValue(static_cast<int64_t>(damageInfo.GetDamage())),
@@ -319,17 +338,20 @@ private:
     }
     void beforeHit(SpellMissInfo missInfo)
     {
+        flh::TransientScope scope(flh::transient());
         std::vector<EventValue> args{EventValue(flh::handleForSpell(GetSpell())),
                                      EventValue(static_cast<int64_t>(missInfo))};
-        fire(GetSpell(), 20, std::move(args));
+        fire(GetSpell(), 20, args);
     }
     void hit(uint32_t event)
     {
+        flh::TransientScope scope(flh::transient());
         std::vector<EventValue> args{EventValue(flh::handleForSpell(GetSpell()))};
-        fire(GetSpell(), event, std::move(args));
+        fire(GetSpell(), event, args);
     }
     void dummyEffect(SpellEffIndex effIndex)
     {
+        flh::TransientScope scope(flh::transient());
         Spell* spell = GetSpell();
         if (!spell)
             return;
@@ -378,16 +400,52 @@ private:
     void hit_event22() { hit(22); }
     void hit_event23() { hit(23); }
 
-    // The target-select hooks get no effect index from the core; one member function per effect index carries it.
-    void area0(std::list<WorldObject*>& t) { areaTarget(0, t); }
-    void area1(std::list<WorldObject*>& t) { areaTarget(1, t); }
-    void area2(std::list<WorldObject*>& t) { areaTarget(2, t); }
-    void object0(WorldObject*& t) { objectTarget(0, t); }
-    void object1(WorldObject*& t) { objectTarget(1, t); }
-    void object2(WorldObject*& t) { objectTarget(2, t); }
-    void dest0(SpellDestination& t) { destinationTarget(0, t); }
-    void dest1(SpellDestination& t) { destinationTarget(1, t); }
-    void dest2(SpellDestination& t) { destinationTarget(2, t); }
+    // The target-select hooks get no effect index from the core; one member function per effect index carries it. The
+    // core allows MAX_SPELL_EFFECTS slots, and a spell's TargetA/TargetB can sit on any of them.
+    template <SpellEffIndex Index>
+    void areaAt(std::list<WorldObject*>& t) { areaTarget(Index, t); }
+    template <SpellEffIndex Index>
+    void objectAt(WorldObject*& t) { objectTarget(Index, t); }
+    template <SpellEffIndex Index>
+    void destAt(SpellDestination& t) { destinationTarget(Index, t); }
+
+    // The hook carries its effect index at compile time (the core's handler type takes a uint8 index: no runtime value).
+    template <SpellEffIndex Index>
+    void addAreaSelect(SpellEffIndex wanted, uint16 type)
+    {
+        if (Index == wanted)
+        {
+            OnObjectAreaTargetSelect +=
+                SpellObjectAreaTargetSelectFn(&forever_lua_spell_script::template areaAt<Index>, Index, type);
+            return;
+        }
+        if constexpr (Index + 1 < MAX_SPELL_EFFECTS)
+            addAreaSelect<static_cast<SpellEffIndex>(Index + 1)>(wanted, type);
+    }
+    template <SpellEffIndex Index>
+    void addObjectSelect(SpellEffIndex wanted, uint16 type)
+    {
+        if (Index == wanted)
+        {
+            OnObjectTargetSelect +=
+                SpellObjectTargetSelectFn(&forever_lua_spell_script::template objectAt<Index>, Index, type);
+            return;
+        }
+        if constexpr (Index + 1 < MAX_SPELL_EFFECTS)
+            addObjectSelect<static_cast<SpellEffIndex>(Index + 1)>(wanted, type);
+    }
+    template <SpellEffIndex Index>
+    void addDestinationSelect(SpellEffIndex wanted, uint16 type)
+    {
+        if (Index == wanted)
+        {
+            OnDestinationTargetSelect +=
+                SpellDestinationTargetSelectFn(&forever_lua_spell_script::template destAt<Index>, Index, type);
+            return;
+        }
+        if constexpr (Index + 1 < MAX_SPELL_EFFECTS)
+            addDestinationSelect<static_cast<SpellEffIndex>(Index + 1)>(wanted, type);
+    }
 
     uint32_t _mask;
     uint32_t _spellId;
@@ -402,7 +460,7 @@ void forever_lua_spell_script::Register()
     std::vector<uint32_t> const types = effectTypes(_info);
     // The generic effect hooks use EFFECT_ALL/SPELL_EFFECT_ANY: the core accepts them when the spell has an effect slot
     // at all (EffectBase::CheckEffect), and rejects (and logs) them when it has none.
-    bool const anyEffect = flh::effectHookFits(SPELL_EFFECT_ANY, types);
+    bool const anyEffect = flh::effectHookFits(SPELL_EFFECT_ANY, SPELL_EFFECT_ANY, types);
     if (_mask & bit(1))
         OnCast += SpellCastFn(cast_event1);
     if (_mask & bit(10))
@@ -429,9 +487,9 @@ void forever_lua_spell_script::Register()
         AfterHit += SpellHitFn(hit_event23);
     // The dummy events only fit the effect type the spell really has: a hook bound to SPELL_EFFECT_SCRIPT_EFFECT on a
     // spell without one is rejected by the core and logged on every cast.
-    if (_dummy && flh::effectHookFits(SPELL_EFFECT_DUMMY, types))
+    if (_dummy && flh::effectHookFits(SPELL_EFFECT_DUMMY, SPELL_EFFECT_ANY, types))
         OnEffectHitTarget += SpellEffectFn(dummyEffect, EFFECT_ALL, SPELL_EFFECT_DUMMY);
-    if (_dummy && flh::effectHookFits(SPELL_EFFECT_SCRIPT_EFFECT, types))
+    if (_dummy && flh::effectHookFits(SPELL_EFFECT_SCRIPT_EFFECT, SPELL_EFFECT_ANY, types))
         OnEffectHitTarget += SpellEffectFn(dummyEffect, EFFECT_ALL, SPELL_EFFECT_SCRIPT_EFFECT);
     if ((_mask & bit(13)) || (_mask & bit(14)) || (_mask & bit(15)))
     {
@@ -439,8 +497,8 @@ void forever_lua_spell_script::Register()
         // the effect's TargetA/TargetB) AND by its selection category (TargetHook::CheckEffect): a hook whose kind does
         // not fit the category has an empty effect mask, is rejected, and is logged on every cast. Register only the
         // kinds and types this spell really uses, once each. The effect index is pinned by the wrapper function
-        // (area0/area1/area2 ...).
-        size_t const effects = _info ? std::min<size_t>(3, _info->GetEffects().size()) : 0;
+        // (areaAt<index> and its siblings, up to MAX_SPELL_EFFECTS).
+        size_t const effects = _info ? std::min<size_t>(MAX_SPELL_EFFECTS, _info->GetEffects().size()) : 0;
         for (size_t i = 0; i < effects; ++i)
         {
             SpellEffectInfo const& effect = _info->GetEffect(SpellEffIndex(i));
@@ -458,25 +516,14 @@ void forever_lua_spell_script::Register()
                 flh::TargetCategory const category = targetCategory(info);
                 flh::TargetObject const object = targetObject(info);
                 flh::TargetReference const reference = targetReference(info);
+                SpellEffIndex const index = SpellEffIndex(i);
                 if ((_mask & bit(13)) && flh::targetHookFits(category, object, reference, flh::TargetHookKind::Area))
-                {
-                    if (i == 0) OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(area0, 0, type);
-                    else if (i == 1) OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(area1, 1, type);
-                    else OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(area2, 2, type);
-                }
+                    addAreaSelect<SpellEffIndex(0)>(index, type);
                 if ((_mask & bit(14)) && flh::targetHookFits(category, object, reference, flh::TargetHookKind::Object))
-                {
-                    if (i == 0) OnObjectTargetSelect += SpellObjectTargetSelectFn(object0, 0, type);
-                    else if (i == 1) OnObjectTargetSelect += SpellObjectTargetSelectFn(object1, 1, type);
-                    else OnObjectTargetSelect += SpellObjectTargetSelectFn(object2, 2, type);
-                }
+                    addObjectSelect<SpellEffIndex(0)>(index, type);
                 if ((_mask & bit(15)) &&
                     flh::targetHookFits(category, object, reference, flh::TargetHookKind::Destination))
-                {
-                    if (i == 0) OnDestinationTargetSelect += SpellDestinationTargetSelectFn(dest0, 0, type);
-                    else if (i == 1) OnDestinationTargetSelect += SpellDestinationTargetSelectFn(dest1, 1, type);
-                    else OnDestinationTargetSelect += SpellDestinationTargetSelectFn(dest2, 2, type);
-                }
+                    addDestinationSelect<SpellEffIndex(0)>(index, type);
             }
         }
     }
@@ -524,6 +571,7 @@ private:
 
     void application(AuraEffect const* effect, AuraEffectHandleModes mode, bool apply)
     {
+        flh::TransientScope scope(flh::transient());
         std::vector<EventValue> args{auraValue(), effectValue(effect), targetValue(),
                                      EventValue(static_cast<int64_t>(mode)), EventValue(apply)};
         EventResult r = fireEvent(2, std::move(args));
@@ -534,6 +582,7 @@ private:
     void remove(AuraEffect const* effect, AuraEffectHandleModes mode) { application(effect, mode, false); }
     void dispel(DispelInfo* info)
     {
+        flh::TransientScope scope(flh::transient());
         EventValue dispeller;
         if (info)
             if (WorldObject* who = info->GetDispeller())
@@ -545,6 +594,7 @@ private:
     }
     void periodic(AuraEffect const* effect)
     {
+        flh::TransientScope scope(flh::transient());
         std::vector<EventValue> args{auraValue(), effectValue(effect), targetValue()};
         EventResult r = fireEvent(4, std::move(args));
         if (r.handled)
@@ -552,11 +602,13 @@ private:
     }
     void updatePeriodic(AuraEffect* effect)
     {
+        flh::TransientScope scope(flh::transient());
         std::vector<EventValue> args{auraValue(), effectValue(effect)};
         fireEvent(5, std::move(args));
     }
     void calcAmount(AuraEffect const* effect, SpellEffectValue& amount, bool& canBeRecalculated)
     {
+        flh::TransientScope scope(flh::transient());
         std::vector<EventValue> args{auraValue(), effectValue(effect), EventValue(static_cast<double>(amount)),
                                      EventValue(canBeRecalculated)};
         EventResult r = fireEvent(6, args);
@@ -569,6 +621,7 @@ private:
     }
     void calcPeriodic(AuraEffect const* effect, bool& isPeriodic, int32& periodicTimer)
     {
+        flh::TransientScope scope(flh::transient());
         std::vector<EventValue> args{auraValue(), effectValue(effect), EventValue(isPeriodic),
                                      EventValue(static_cast<int64_t>(periodicTimer))};
         EventResult r = fireEvent(7, args);
@@ -581,11 +634,13 @@ private:
     }
     bool checkProc(ProcEventInfo& info)
     {
+        flh::TransientScope scope(flh::transient());
         std::vector<EventValue> args{auraValue(), EventValue(flh::handleForProcInfo(&info))};
         return !fireEvent(8, std::move(args)).cancel;   // false = no proc
     }
     void proc(ProcEventInfo& info)
     {
+        flh::TransientScope scope(flh::transient());
         std::vector<EventValue> args{auraValue(), EventValue(flh::handleForProcInfo(&info))};
         EventResult r = fireEvent(9, std::move(args));
         if (r.handled)

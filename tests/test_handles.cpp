@@ -173,3 +173,26 @@ TEST_CASE("handles: a transient id belongs to the thread that created it")
     CHECK(store.takeThread().size() == 1);
     CHECK(store.size() == 0);
 }
+
+TEST_CASE("handles: a hook scope retires its ids when the hook returns, nested scopes included")
+{
+    flh::TransientStore store;
+    int outerObject = 1, innerObject = 2, callObject = 3;
+    uint32_t const callId = store.add(&callObject);   // no scope: the running Lua call owns it
+    uint32_t outerId = 0, innerId = 0;
+    {
+        flh::TransientScope outer(store);
+        outerId = store.add(&outerObject);
+        {
+            flh::TransientScope inner(store);
+            innerId = store.add(&innerObject);
+        }
+        // The nested hook returned: its stack object is gone, the outer hook's handle is still live.
+        CHECK(store.find(innerId) == nullptr);
+        CHECK(store.find(outerId) == &outerObject);
+    }
+    CHECK(store.find(outerId) == nullptr);   // the outer hook returned
+    CHECK(store.find(callId) == &callObject);
+    CHECK(store.takeThread().size() == 1);
+    CHECK(store.size() == 0);
+}

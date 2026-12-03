@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -1651,8 +1652,10 @@ size_t Engine::runEluHandlers(uint32_t event, std::vector<EventValue> const& arg
     // The transient objects (Spell, Aura, AuraEffect, ElunaProcInfo) live for the whole dispatch, not for one handler:
     // the second handler of the same event must resolve the same objects as the first.
     ++_transientDepth;
-    // Numeric returns, shared by the folds below.
-    auto numeric = [](EventValue const& v, int64_t* result) -> bool
+    // Numeric returns, shared by the folds below. A float is converted only when the result is representable (NaN, an
+    // infinity or an out-of-range value would be undefined); an event whose value is an integer field also requires an
+    // integral float.
+    auto numeric = [](EventValue const& v, int64_t* result, bool integerOnly) -> bool
     {
         if (auto const* i = std::get_if<int64_t>(&v.v))
         {
@@ -1661,6 +1664,10 @@ size_t Engine::runEluHandlers(uint32_t event, std::vector<EventValue> const& arg
         }
         if (auto const* d = std::get_if<double>(&v.v))
         {
+            if (!std::isfinite(*d) || *d < -9223372036854775808.0 || *d >= 9223372036854775808.0)
+                return false;
+            if (integerOnly && std::trunc(*d) != *d)
+                return false;
             *result = static_cast<int64_t>(*d);
             return true;
         }
@@ -1677,6 +1684,7 @@ size_t Engine::runEluHandlers(uint32_t event, std::vector<EventValue> const& arg
         uint32_t const handlerEvent = it->second.event;
         int const ref = it->second.ref;
         EluEventSpec const* spec = eluEventSpec(kind, handlerEvent);
+        bool const integerValue = spec && spec->integerOnly;
         std::vector<EventValue> rets;
         uint64_t const startedMs = _host.nowMs();
         CallResult r = protect("event " + std::string(eluKindName(kind)) + " #" + std::to_string(handlerEvent) +
@@ -1732,13 +1740,13 @@ size_t Engine::runEluHandlers(uint32_t event, std::vector<EventValue> const& arg
                     out.cancel = true;
                 break;
             case EluReturn::ValueOnFirst:
-                if (!rets.empty() && numeric(rets[0], &out.value))
+                if (!rets.empty() && numeric(rets[0], &out.value, integerValue))
                     out.hasValue = true;
                 break;
             case EluReturn::StopAndValue:
                 if (isTrue)
                     out.handled = true;
-                if (rets.size() >= 2 && numeric(rets[1], &out.value))
+                if (rets.size() >= 2 && numeric(rets[1], &out.value, integerValue))
                     out.hasValue = true;
                 break;
             case EluReturn::TextOnSecond:

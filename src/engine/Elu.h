@@ -83,6 +83,7 @@ struct EluEventSpec
 {
     char const* name;
     EluReturn ret;
+    bool integerOnly = false;   // a numeric return is an integer field (a fractional value is ignored)
 };
 
 // Null when this core does not define that event id.

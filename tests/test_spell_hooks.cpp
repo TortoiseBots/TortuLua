@@ -232,15 +232,21 @@ TEST_CASE("C14: the target-hook kinds mirror the core's selection-category rules
 
 TEST_CASE("C14: an effect hook is registered only for an effect the spell has")
 {
-    // SPELL_EFFECT_DUMMY = 3 and SPELL_EFFECT_SCRIPT_EFFECT = 77 in the pinned core.
-    CHECK(flh::effectHookFits(3, {3}));
-    CHECK_FALSE(flh::effectHookFits(77, {3}));
-    CHECK_FALSE(flh::effectHookFits(3, {77, 6}));
-    CHECK(flh::effectHookFits(77, {3, 77}));
-    // SPELL_EFFECT_ANY (0): every slot the spell has, none when it has no effect at all.
-    CHECK(flh::effectHookFits(0, {0}));
-    CHECK(flh::effectHookFits(0, {3}));
-    CHECK_FALSE(flh::effectHookFits(0, {}));
+    // SPELL_EFFECT_DUMMY = 3, SPELL_EFFECT_SCRIPT_EFFECT = 77 and SPELL_EFFECT_ANY = 65535 in the pinned core.
+    constexpr uint32_t kAny = 65535;
+    CHECK(flh::effectHookFits(3, kAny, {3}));
+    CHECK_FALSE(flh::effectHookFits(77, kAny, {3}));
+    CHECK_FALSE(flh::effectHookFits(3, kAny, {77, 6}));
+    CHECK(flh::effectHookFits(77, kAny, {3, 77}));
+    // SPELL_EFFECT_ANY: every slot with a nonzero effect, none when the spell has no (live) effect at all.
+    CHECK(flh::effectHookFits(kAny, kAny, {3}));
+    CHECK(flh::effectHookFits(kAny, kAny, {0, 77}));
+    CHECK_FALSE(flh::effectHookFits(kAny, kAny, {0}));
+    CHECK_FALSE(flh::effectHookFits(kAny, kAny, {0, 0}));
+    CHECK_FALSE(flh::effectHookFits(kAny, kAny, {}));
+    // Zero is SPELL_EFFECT_NONE, a concrete name: it fits only an empty effect slot.
+    CHECK(flh::effectHookFits(0, kAny, {0}));
+    CHECK_FALSE(flh::effectHookFits(0, kAny, {3}));
 }
 
 TEST_CASE("C14: a handler's double is clamped into the integer field it overrides")
@@ -409,4 +415,26 @@ TEST_CASE("C14: a call that ends in one engine keeps another engine's live trans
     CHECK(rig.ok("return after") == "4242");
     // A's own dispatch ended too: its handle is stale now.
     CHECK_FALSE(rig.run("return kept:GetEntry()").ok);
+}
+
+TEST_CASE("C14: CHECK_CAST accepts only a representable integer in the core's range")
+{
+    SpellRig rig(kSpell);
+    rig.ok("RegisterSpellEvent(100, 10, function() return math.huge end)");
+    std::vector<fl::EventValue> args{fl::EventValue(spellHandle(1, 100))};
+    CHECK_FALSE(rig.dispatch.spell(100, 10, args, kMap).hasValue);   // an infinity is no cast result
+
+    rig.ok("RegisterSpellEvent(100, 10, function() return 0/0 end)");
+    CHECK_FALSE(rig.dispatch.spell(100, 10, args, kMap).hasValue);   // NaN neither
+
+    rig.ok("RegisterSpellEvent(100, 10, function() return 1e300 end)");
+    CHECK_FALSE(rig.dispatch.spell(100, 10, args, kMap).hasValue);   // not representable as an int64
+
+    rig.ok("RegisterSpellEvent(100, 10, function() return 42.5 end)");
+    CHECK_FALSE(rig.dispatch.spell(100, 10, args, kMap).hasValue);   // a cast result is an integer
+
+    rig.ok("RegisterSpellEvent(100, 10, function() return 42 end)");
+    fl::EventResult const r = rig.dispatch.spell(100, 10, args, kMap);
+    CHECK(r.hasValue);
+    CHECK(r.value == 42);
 }

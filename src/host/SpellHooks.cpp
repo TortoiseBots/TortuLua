@@ -64,12 +64,12 @@ bool targetHookFits(TargetCategory category, TargetObject object, TargetReferenc
     return false;
 }
 
-bool effectHookFits(uint32_t effectName, std::vector<uint32_t> const& effectTypes)
+bool effectHookFits(uint32_t effectName, uint32_t wildcard, std::vector<uint32_t> const& effectTypes)
 {
     if (effectTypes.empty())
         return false;
-    if (!effectName)   // SPELL_EFFECT_ANY / EFFECT_ALL
-        return true;
+    if (effectName == wildcard)   // SPELL_EFFECT_ANY (65535 in the core), not 0
+        return std::any_of(effectTypes.begin(), effectTypes.end(), [](uint32_t effect) { return effect != 0; });
     return std::find(effectTypes.begin(), effectTypes.end(), effectName) != effectTypes.end();
 }
 

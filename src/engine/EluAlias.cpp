@@ -487,7 +487,7 @@ constexpr SpecRow kSpell[] = {
     {7, {"CALC_PERIODIC", EluReturn::Values}},          // isPeriodic, amplitude
     {8, {"CHECK_PROC", EluReturn::CancelOnFalse}},      // false prevents the proc
     {9, {"PROC", EluReturn::StopOnTrue}},               // true prevents default proc handling
-    {10, {"CHECK_CAST", EluReturn::ValueOnFirst}},      // SpellCastResult
+    {10, {"CHECK_CAST", EluReturn::ValueOnFirst, true}},   // SpellCastResult
     {11, {"BEFORE_CAST", EluReturn::None}},
     {12, {"AFTER_CAST", EluReturn::None}},
     {13, {"OBJECT_AREA_TARGET", EluReturn::None}},      // targets table in place
