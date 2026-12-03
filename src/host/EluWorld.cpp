@@ -259,11 +259,8 @@ void lootRecipientFromTapList(WorldObject const* obj, GuidUnorderedSet const& ta
 // them while the call that produced them runs. The handle carries the caster guid, the spell id (mapId) and a store id
 // (instanceId). The store is per thread (TransientStore): one map state ending its call must not wipe the handles of a
 // dispatch that another map state's thread is still running.
-flh::TransientStore& transient()
-{
-    static flh::TransientStore store;
-    return store;
-}
+// The store itself is defined after this block: it is the host-side `flh::transient()` that GameAccess.h declares (an
+// internal-linkage copy here would make every unqualified call ambiguous).
 
 Spell* spellById(uint32_t id)
 {
@@ -504,7 +501,16 @@ SpellInfoBoolOp const kSpellInfoBoolOps[] = {
          return hasEffect;
      }},
 };
+
 }  // namespace
+
+// The host's transient store: the ids that handleForSpell/Aura/AuraEffect/ProcInfo hand out, and what the class methods
+// of those handles resolve (GameAccess.h declares it; SpellHooks' hook scopes use the same store).
+flh::TransientStore& transient()
+{
+    static flh::TransientStore store;
+    return store;
+}
 
 HandleData handleForSpell(Spell* spell)
 {

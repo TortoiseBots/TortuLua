@@ -423,7 +423,7 @@ private:
         if (Index == wanted)
         {
             OnObjectAreaTargetSelect +=
-                SpellObjectAreaTargetSelectFn(&forever_lua_spell_script::template areaAt<Index>, Index, type);
+                SpellObjectAreaTargetSelectFn(forever_lua_spell_script::template areaAt<Index>, Index, type);
             return;
         }
         if constexpr (Index + 1 < MAX_SPELL_EFFECTS)
@@ -435,7 +435,7 @@ private:
         if (Index == wanted)
         {
             OnObjectTargetSelect +=
-                SpellObjectTargetSelectFn(&forever_lua_spell_script::template objectAt<Index>, Index, type);
+                SpellObjectTargetSelectFn(forever_lua_spell_script::template objectAt<Index>, Index, type);
             return;
         }
         if constexpr (Index + 1 < MAX_SPELL_EFFECTS)
@@ -447,7 +447,7 @@ private:
         if (Index == wanted)
         {
             OnDestinationTargetSelect +=
-                SpellDestinationTargetSelectFn(&forever_lua_spell_script::template destAt<Index>, Index, type);
+                SpellDestinationTargetSelectFn(forever_lua_spell_script::template destAt<Index>, Index, type);
             return;
         }
         if constexpr (Index + 1 < MAX_SPELL_EFFECTS)
@@ -469,35 +469,35 @@ void forever_lua_spell_script::Register()
     // at all (EffectBase::CheckEffect), and rejects (and logs) them when it has none.
     bool const anyEffect = flh::effectHookFits(SPELL_EFFECT_ANY, SPELL_EFFECT_ANY, types);
     if (_mask & bit(1))
-        OnCast += SpellCastFn(cast_event1);
+        OnCast += SpellCastFn(forever_lua_spell_script::cast_event1);
     if (_mask & bit(10))
-        OnCheckCast += SpellCheckCastFn(checkCast);
+        OnCheckCast += SpellCheckCastFn(forever_lua_spell_script::checkCast);
     if (_mask & bit(11))
-        BeforeCast += SpellCastFn(cast_event11);
+        BeforeCast += SpellCastFn(forever_lua_spell_script::cast_event11);
     if (_mask & bit(12))
-        AfterCast += SpellCastFn(cast_event12);
+        AfterCast += SpellCastFn(forever_lua_spell_script::cast_event12);
     if ((_mask & bit(16)) && anyEffect)
-        OnEffectLaunch += SpellEffectFn(launch, EFFECT_ALL, SPELL_EFFECT_ANY);
+        OnEffectLaunch += SpellEffectFn(forever_lua_spell_script::launch, EFFECT_ALL, SPELL_EFFECT_ANY);
     if ((_mask & bit(17)) && anyEffect)
-        OnEffectLaunchTarget += SpellEffectFn(launchTarget, EFFECT_ALL, SPELL_EFFECT_ANY);
+        OnEffectLaunchTarget += SpellEffectFn(forever_lua_spell_script::launchTarget, EFFECT_ALL, SPELL_EFFECT_ANY);
     if ((_mask & bit(19)) && anyEffect)
-        OnEffectHit += SpellEffectFn(hitEffect, EFFECT_ALL, SPELL_EFFECT_ANY);
+        OnEffectHit += SpellEffectFn(forever_lua_spell_script::hitEffect, EFFECT_ALL, SPELL_EFFECT_ANY);
     if ((_mask & bit(21)) && anyEffect)
-        OnEffectHitTarget += SpellEffectFn(hitTarget, EFFECT_ALL, SPELL_EFFECT_ANY);
+        OnEffectHitTarget += SpellEffectFn(forever_lua_spell_script::hitTarget, EFFECT_ALL, SPELL_EFFECT_ANY);
     if (_mask & bit(18))
-        OnCalculateResistAbsorb += SpellOnResistAbsorbCalculateFn(calcAbsorb);
+        OnCalculateResistAbsorb += SpellOnResistAbsorbCalculateFn(forever_lua_spell_script::calcAbsorb);
     if (_mask & bit(20))
-        BeforeHit += BeforeSpellHitFn(beforeHit);
+        BeforeHit += BeforeSpellHitFn(forever_lua_spell_script::beforeHit);
     if (_mask & bit(22))
-        OnHit += SpellHitFn(hit_event22);
+        OnHit += SpellHitFn(forever_lua_spell_script::hit_event22);
     if (_mask & bit(23))
-        AfterHit += SpellHitFn(hit_event23);
+        AfterHit += SpellHitFn(forever_lua_spell_script::hit_event23);
     // The dummy events only fit the effect type the spell really has: a hook bound to SPELL_EFFECT_SCRIPT_EFFECT on a
     // spell without one is rejected by the core and logged on every cast.
     if (_dummy && flh::effectHookFits(SPELL_EFFECT_DUMMY, SPELL_EFFECT_ANY, types))
-        OnEffectHitTarget += SpellEffectFn(dummyEffect, EFFECT_ALL, SPELL_EFFECT_DUMMY);
+        OnEffectHitTarget += SpellEffectFn(forever_lua_spell_script::dummyEffect, EFFECT_ALL, SPELL_EFFECT_DUMMY);
     if (_dummy && flh::effectHookFits(SPELL_EFFECT_SCRIPT_EFFECT, SPELL_EFFECT_ANY, types))
-        OnEffectHitTarget += SpellEffectFn(dummyEffect, EFFECT_ALL, SPELL_EFFECT_SCRIPT_EFFECT);
+        OnEffectHitTarget += SpellEffectFn(forever_lua_spell_script::dummyEffect, EFFECT_ALL, SPELL_EFFECT_SCRIPT_EFFECT);
     if ((_mask & bit(13)) || (_mask & bit(14)) || (_mask & bit(15)))
     {
         // A target-select hook is filtered by the spell's own target type (the core matches Handler::GetTarget() against
@@ -545,23 +545,23 @@ public:
     {
         if (_mask & bit(2))
         {
-            OnEffectApply += AuraEffectApplyFn(apply, EFFECT_ALL, SPELL_AURA_ANY, AURA_EFFECT_HANDLE_REAL);
-            OnEffectRemove += AuraEffectRemoveFn(remove, EFFECT_ALL, SPELL_AURA_ANY, AURA_EFFECT_HANDLE_REAL);
+            OnEffectApply += AuraEffectApplyFn(forever_lua_aura_script::apply, EFFECT_ALL, SPELL_AURA_ANY, AURA_EFFECT_HANDLE_REAL);
+            OnEffectRemove += AuraEffectRemoveFn(forever_lua_aura_script::remove, EFFECT_ALL, SPELL_AURA_ANY, AURA_EFFECT_HANDLE_REAL);
         }
         if (_mask & bit(3))
-            OnDispel += AuraDispelFn(dispel);
+            OnDispel += AuraDispelFn(forever_lua_aura_script::dispel);
         if (_mask & bit(4))
-            OnEffectPeriodic += AuraEffectPeriodicFn(periodic, EFFECT_ALL, SPELL_AURA_ANY);
+            OnEffectPeriodic += AuraEffectPeriodicFn(forever_lua_aura_script::periodic, EFFECT_ALL, SPELL_AURA_ANY);
         if (_mask & bit(5))
-            OnEffectUpdatePeriodic += AuraEffectUpdatePeriodicFn(updatePeriodic, EFFECT_ALL, SPELL_AURA_ANY);
+            OnEffectUpdatePeriodic += AuraEffectUpdatePeriodicFn(forever_lua_aura_script::updatePeriodic, EFFECT_ALL, SPELL_AURA_ANY);
         if (_mask & bit(6))
-            DoEffectCalcAmount += AuraEffectCalcAmountFn(calcAmount, EFFECT_ALL, SPELL_AURA_ANY);
+            DoEffectCalcAmount += AuraEffectCalcAmountFn(forever_lua_aura_script::calcAmount, EFFECT_ALL, SPELL_AURA_ANY);
         if (_mask & bit(7))
-            DoEffectCalcPeriodic += AuraEffectCalcPeriodicFn(calcPeriodic, EFFECT_ALL, SPELL_AURA_ANY);
+            DoEffectCalcPeriodic += AuraEffectCalcPeriodicFn(forever_lua_aura_script::calcPeriodic, EFFECT_ALL, SPELL_AURA_ANY);
         if (_mask & bit(8))
-            DoCheckProc += AuraCheckProcFn(checkProc);
+            DoCheckProc += AuraCheckProcFn(forever_lua_aura_script::checkProc);
         if (_mask & bit(9))
-            OnProc += AuraProcFn(proc);
+            OnProc += AuraProcFn(forever_lua_aura_script::proc);
     }
 
 private:
