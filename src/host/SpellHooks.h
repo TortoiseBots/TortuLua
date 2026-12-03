@@ -68,6 +68,10 @@ bool targetHookFits(TargetCategory category, TargetObject object, TargetReferenc
 // rejected and logged on every cast, so the adapter registers it only when this answers true.
 bool effectHookFits(uint32_t effectName, std::vector<uint32_t> const& effectTypes);
 
+// A handler's double, clamped into the integer field it overrides (converting an out-of-range double is undefined).
+uint32_t clampToUint32(double value);
+int32_t clampToInt32(double value);
+
 class SpellDispatch
 {
 public:

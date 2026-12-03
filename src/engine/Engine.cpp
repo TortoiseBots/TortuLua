@@ -28,6 +28,10 @@ namespace fl
 {
 namespace
 {
+// Lua calls in flight on this thread, across every engine. A map state's handler may run a nested event of the world
+// state on the same thread; that nested call must not end the transient handles of the dispatch it interrupted.
+thread_local int t_luaDepth = 0;
+
 constexpr int kHookStep = 1000;  // instructions between two looks at the clock
 constexpr int kHookStepBig = 100;              // ... with a large heap: one memcmp/memcpy of a big string is not free
 constexpr size_t kBigHeapBytes = 2u << 20;     // from this heap size on, the count hook runs every kHookStepBig
@@ -544,7 +548,9 @@ CallResult Engine::protect(std::string const& what, Budget budget, std::function
     lua_pushcfunction(_L, msgHandler);   // light C functions and light userdata allocate nothing
     lua_pushcfunction(_L, trampoline);
     lua_pushlightuserdata(_L, &ctx);
+    ++t_luaDepth;
     int status = lua_pcall(_L, 1, 0, base + 1);
+    --t_luaDepth;
 
     lua_sethook(_L, outerHook, outerMask, outerCount);
     fl_lua_match_step_limit = previousLimit;
@@ -554,7 +560,7 @@ CallResult Engine::protect(std::string const& what, Budget budget, std::function
     if (outer.active)
         _call.instr += inner.instr;   // what the inner call used counts against the outer one
     --_callDepth;
-    if (_callDepth == 0 && _transientDepth == 0)
+    if (_callDepth == 0 && _transientDepth == 0 && t_luaDepth == 0)
         _host.endLuaCall();   // transient Spell/Aura handles die with the call that produced them
 
     r.status = status;
@@ -1782,12 +1788,18 @@ size_t Engine::runEluHandlers(uint32_t event, std::vector<EventValue> const& arg
     }
     for (uint64_t id : expired)
         removeEluHandler(id);
-    if (--_transientDepth == 0)
+    if (--_transientDepth == 0 && t_luaDepth == 0)
         _host.endLuaCall();   // the dispatch is over: its Spell/Aura objects are stale from here on
     if (copyTables)
         *writeBack = std::move(working);
     out.calls = static_cast<uint32_t>(calls);
     return calls;
+}
+
+void Engine::endTransientCallIfIdle()
+{
+    if (_transientDepth == 0 && _callDepth == 0 && t_luaDepth == 0)
+        _host.endLuaCall();
 }
 
 EventResult Engine::emitEluna(EluKind kind, uint32_t entry, uint32_t event, std::vector<EventValue> const& args)
@@ -1797,10 +1809,16 @@ EventResult Engine::emitEluna(EluKind kind, uint32_t entry, uint32_t event, std:
     if (_cfg.mode == EngineMode::Eluna)
         lock = std::unique_lock<std::recursive_mutex>(_luaMutex);
     if (!_L)
-        return out;   // a closed state (a router may still hold it pinned): nothing runs
+    {
+        endTransientCallIfIdle();   // a closed state (a router may still hold it pinned): nothing runs
+        return out;
+    }
     auto it = _eluByEvent.find(entryKey(kind, entry, event));
     if (it == _eluByEvent.end())
+    {
+        endTransientCallIfIdle();
         return out;
+    }
     std::vector<uint64_t> ids = it->second;
     runEluHandlers(event, args, out, ids, nullptr);
     return out;
@@ -1814,7 +1832,10 @@ EventResult Engine::emitElunaUnique(EluKind kind, Guid const& guid, uint32_t ins
     if (_cfg.mode == EngineMode::Eluna)
         lock = std::unique_lock<std::recursive_mutex>(_luaMutex);
     if (!_L)
+    {
+        endTransientCallIfIdle();
         return out;
+    }
     std::vector<uint64_t> ids;
     UniqueKey exact{guid.hi, guid.lo, instance, false};
     UniqueKey wild{0, guid.lo, instance, true};
@@ -1825,7 +1846,10 @@ EventResult Engine::emitElunaUnique(EluKind kind, Guid const& guid, uint32_t ins
             ids.insert(ids.end(), it->second.begin(), it->second.end());
     }
     if (ids.empty())
+    {
+        endTransientCallIfIdle();
         return out;
+    }
     runEluHandlers(event, args, out, ids, nullptr);
     return out;
 }
@@ -1837,10 +1861,16 @@ EventResult Engine::emitElunaMutable(EluKind kind, uint32_t entry, uint32_t even
     if (_cfg.mode == EngineMode::Eluna)
         lock = std::unique_lock<std::recursive_mutex>(_luaMutex);
     if (!_L)
+    {
+        endTransientCallIfIdle();
         return out;
+    }
     auto it = _eluByEvent.find(entryKey(kind, entry, event));
     if (it == _eluByEvent.end())
+    {
+        endTransientCallIfIdle();
         return out;
+    }
     std::vector<uint64_t> ids = it->second;
     runEluHandlers(event, args, out, ids, &args);
     return out;

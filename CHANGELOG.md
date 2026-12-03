@@ -10,7 +10,13 @@
   127 on 0.1.40, 28 on 0.1.39).
 * **Dummy and script effect events (C9, ForeverCore 0.1.41):** the `SPELL_EFFECT_DUMMY` and `SPELL_EFFECT_SCRIPT_EFFECT`
   events of the creature (30), game object (3) and item (1) families fire for the spell's target through the same loader;
-  they are armed only when a handler for the family exists.
+  they are armed only when a handler for the family exists, and each effect hook only when the spell has that effect type
+  or target shape (the core rejects and logs a hook that does not fit the spell, on every cast).
+* **Spell targets stay on the spell's map:** an `on_object_area_target` handler's table is rebuilt for the caster's map
+  instance; a kept handle of another map (or a `GetPlayerByName` object) is dropped with one warning per cast.
+  `on_object_target` is not called with a foreign object, and `on_dest_target` refuses a destination map id other than
+  the caster's. A `on_check_cast` number outside the core's `SpellCastResult` range is ignored (warning once), and
+  `on_effect_calc_absorb`/`on_calc_periodic` numbers are clamped to their integer fields.
 * **Instance LOAD and CHECK_ENCOUNTER (C11, ForeverCore 0.1.41):** `RegisterMapEvent(map_id, 2|7, fn)` on a dungeon or
   raid map and `RegisterInstanceEvent(instance_id, 2|7, fn)` work without a database-bound `InstanceMapScript`. LOAD is
   queued from the core's map-creation call and its `instance_data` is the instance save payload string (or `nil`);
@@ -18,7 +24,9 @@
   answer stays otherwise. Instance `INITIALIZE`/`UPDATE`/`PLAYER_ENTER` still need `InstanceScript` forwarding.
 * **Engine:** a positional-table event argument (the spell target-select events) is read back after every handler, so
   an in-place change reaches the core; a transient `Spell`/`Aura`/`AuraEffect`/`ElunaProcInfo` handle now stays valid
-  for every handler of one dispatch and is stale after it.
+  for every handler of one dispatch and is stale after it. The transient store belongs to the thread that created the
+  handle, so a call ending in one map state no longer invalidates another map state's live dispatch, and an emit that
+  runs no handler releases the handle the core hook created for it.
 * **Chat events on the core's own hook:** player `CHAT`, `WHISPER`, `GROUP_CHAT`, `GUILD_CHAT` and `CHANNEL_CHAT`
   (18-22) are implemented on both supported cores from `PlayerScript::OnChat`; a changed message is written back.
   A returned `false` cannot block the message: the core's hook is void, and the engine logs that gap once per event.

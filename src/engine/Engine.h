@@ -583,6 +583,11 @@ private:
     void deliverSelect(int ref, DbRows const& rows, std::string const& error);
     size_t runEluHandlers(uint32_t event, std::vector<EventValue> const& args, EventResult& out,
                           std::vector<uint64_t> const& ids, std::vector<EventValue>* writeBack);
+    // A core hook may create a transient Spell/Aura handle before its emit (the adapter builds the arguments first).
+    // An emit that runs no handler must still end that call, or the handle stays live in the host's thread store until
+    // the next unrelated call. Nested calls (any engine on this thread) do not end it: the outer dispatch still owns
+    // the handles.
+    void endTransientCallIfIdle();
     uint64_t pickLuaDelay(LuaTimer const& t);
     uint64_t armLuaTimer(uint64_t publicId);
     void addListenerName(std::string const& event);

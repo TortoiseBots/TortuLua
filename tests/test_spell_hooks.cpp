@@ -8,7 +8,11 @@
 #include "SpellHooks.h"
 #include "engine/StateSet.h"
 
+#include <atomic>
+#include <future>
+#include <limits>
 #include <optional>
+#include <thread>
 
 using namespace fltest;
 
@@ -239,6 +243,18 @@ TEST_CASE("C14: an effect hook is registered only for an effect the spell has")
     CHECK_FALSE(flh::effectHookFits(0, {}));
 }
 
+TEST_CASE("C14: a handler's double is clamped into the integer field it overrides")
+{
+    CHECK(flh::clampToUint32(-1.0) == 0);
+    CHECK(flh::clampToUint32(std::numeric_limits<double>::quiet_NaN()) == 0);
+    CHECK(flh::clampToUint32(42.9) == 42);
+    CHECK(flh::clampToUint32(1e300) == (std::numeric_limits<uint32_t>::max)());
+    CHECK(flh::clampToInt32(-1e300) == (std::numeric_limits<int32_t>::min)());
+    CHECK(flh::clampToInt32(1e300) == (std::numeric_limits<int32_t>::max)());
+    CHECK(flh::clampToInt32(std::numeric_limits<double>::quiet_NaN()) == 0);
+    CHECK(flh::clampToInt32(-7.9) == -7);
+}
+
 TEST_CASE("C9: the dummy effect reaches the creature, game object and item families")
 {
     SpellRig rig(kSpell | kC1 | kC2);
@@ -328,4 +344,69 @@ TEST_CASE("C11: without the instance hooks a LOAD/CHECK event is refused at regi
     // A world map never gets the instance LOAD; the registration is accepted for compatibility and says so.
     rig.ok("RegisterMapEvent(0, 2, function() end)");
     CHECK(rig.host.logContains("map LOAD needs core hook C11"));
+}
+
+TEST_CASE("C14: an emit that finds no handler still ends the call that created its handle")
+{
+    SpellRig rig(kSpell);
+    rig.host.spells[5].id = 999;   // a handle in the fake store, as the adapter would have created it
+    int const before = rig.host.endLuaCalls;
+    std::vector<fl::EventValue> args{fl::EventValue(spellHandle(5, 999)), fl::EventValue(false)};
+    fl::EventResult const r = rig.e().emitEluna(fl::EluKind::Spell, 999, 1, args);   // nobody scripts it
+    CHECK(r.calls == 0);
+    CHECK(rig.host.endLuaCalls == before + 1);
+    CHECK(rig.host.spells.empty());
+}
+
+TEST_CASE("C14: a call that ends in one engine keeps another engine's live transient handles")
+{
+    SpellRig rig(kSpell);
+    fl::Engine other(rig.host, rig.cfg);   // a second state on the same host, as a second map state is
+
+    std::promise<void> aBlocked;
+    std::promise<void> bEnded;
+    auto aBlockedF = aBlocked.get_future();
+    auto bEndedF = bEnded.get_future();
+    std::atomic<bool> blockedOnce{false};
+    rig.host.onGameCall = [&aBlocked, &bEndedF, &blockedOnce](fl::HandleData const& self, std::string const& op,
+                                                             std::vector<fl::EventValue> const&,
+                                                             std::vector<fl::EventValue>&)
+    {
+        if (self.kind == fl::ObjKind::Spell && op == "spell.getDuration" && !blockedOnce.exchange(true))
+        {
+            aBlocked.set_value();   // A owns the spell handle and is still inside its dispatch
+            bEndedF.wait_for(std::chrono::seconds(5));   // B starts and ends its own call meanwhile
+        }
+        return false;
+    };
+    rig.ok("RegisterSpellEvent(4242, 1, function(e, s) kept = s s:GetEntry() s:GetDuration() after = kept:GetEntry() "
+           "end)");
+    rig.host.spells[1].id = 4242;   // the handle the spell event carries (after the registering chunk's endLuaCall)
+
+    bool aRan = false, bRan = false;
+    std::thread a([&] {
+        std::vector<fl::EventValue> args{fl::EventValue(spellHandle(1, 4242)), fl::EventValue(false)};
+        rig.e().emitEluna(fl::EluKind::Spell, 4242, 1, args);
+        aRan = true;
+    });
+    std::thread b([&] {
+        // Wait until A has claimed the handle, so B's own start cannot end an ownerless entry first.
+        if (aBlockedF.wait_for(std::chrono::seconds(5)) != std::future_status::ready)
+            return;
+        REQUIRE(other.start());
+        REQUIRE(other.runChunk("RegisterPlayerEvent(3, function() end)", "=other").ok);
+        fl::HandleData const p = FakeHost::player(9);
+        std::vector<fl::EventValue> args{fl::EventValue(p)};
+        other.emitEluna(fl::EluKind::Player, 0, 3, args);   // this dispatch's endLuaCall runs on B's thread
+        bEnded.set_value();
+        bRan = true;
+    });
+    a.join();
+    b.join();
+    REQUIRE(aRan);
+    REQUIRE(bRan);
+    // B's call ended while A was mid-dispatch, and A's handle was still valid for A's later handler code.
+    CHECK(rig.ok("return after") == "4242");
+    // A's own dispatch ended too: its handle is stale now.
+    CHECK_FALSE(rig.run("return kept:GetEntry()").ok);
 }

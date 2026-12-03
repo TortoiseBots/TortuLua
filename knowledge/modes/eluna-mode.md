@@ -59,7 +59,16 @@ The spell events run in the state of the spell's map (a map state when `MapState
 in the loader. The dummy/script effect events (`SPELL_EFFECT_DUMMY` and `SPELL_EFFECT_SCRIPT_EFFECT`) fire the target's
 own family with `caster, spellid, effindex, creature|go|item`: creature `DUMMY_EFFECT` (30), gameobject `DUMMY_EFFECT`
 (3, returning `true` stops the default action) and item `DUMMY_EFFECT` (1). They are armed only when a handler for the
-family exists, so a spell with a dummy effect costs nothing when nobody scripts that event.
+family exists, and each is armed only when the spell really has that effect type, so a spell with a dummy effect costs
+nothing when nobody scripts that event.
+
+A target-select handler cannot move a target off the spell's map: the `on_object_area_target` table is rebuilt for the
+caster's own map instance, and a kept handle of another map (or a `GetPlayerByName` object) is dropped with one warning
+per cast; `on_object_target` is not called with an object of another map, and `on_dest_target` refuses a destination map
+id other than the caster's. Only the target-hook kinds whose selection category the core accepts are armed (the core
+otherwise rejects them and logs a validation error on every cast). A `on_check_cast` number outside the core's
+`SpellCastResult` range is ignored with a warning, and the numbers of `on_effect_calc_absorb` and `on_calc_periodic` are
+clamped to their integer fields.
 
 With `MapStates = 1`, the loader decides from the world state's registrations (every state loads the same script folder);
 a `RegisterSpellEvent` that runs only inside a map-only branch is therefore not attached.

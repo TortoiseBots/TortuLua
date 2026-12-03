@@ -187,6 +187,15 @@ public:
     void Register() override;
 
 private:
+    // A handler's answer that this adapter cannot use is reported once per spell script (one cast): a per-cast flood of
+    // the same line would only hide the rest of the log.
+    void warnOnce(bool& flag, char const* hook, char const* what)
+    {
+        if (flag)
+            return;
+        flag = true;
+        TC_LOG_WARN("forever.lua", "ForeverLua: spell {} {}: {}", _spellId, hook, what);
+    }
     void warnDroppedTargets(char const* hook, size_t count)
     {
         if (_warnedTargets)
@@ -204,7 +213,14 @@ private:
     {
         std::vector<EventValue> args{EventValue(flh::handleForSpell(GetSpell()))};
         EventResult r = fire(GetSpell(), 10, std::move(args));
-        return r.hasValue ? static_cast<SpellCastResult>(r.value) : SPELL_CAST_OK;
+        if (!r.hasValue)
+            return SPELL_CAST_OK;
+        if (r.value < SPELL_CAST_OK || r.value > SPELL_FAILED_UNKNOWN)
+        {
+            warnOnce(_warnedCast, "check cast", "ignored a SpellCastResult outside the core's range");
+            return SPELL_CAST_OK;
+        }
+        return static_cast<SpellCastResult>(r.value);
     }
     void effect(uint32_t event, SpellEffIndex effIndex, int32_t mode)
     {
@@ -297,9 +313,9 @@ private:
         EventResult r = fire(GetSpell(), 18, args);
         double value = 0;
         if (r.values.size() >= 1 && numberOf(r.values[0], value))
-            resistAmount = static_cast<uint32>(std::max(0.0, value));
+            resistAmount = flh::clampToUint32(value);
         if (r.values.size() >= 2 && numberOf(r.values[1], value))
-            absorbAmount = static_cast<int32>(value);
+            absorbAmount = flh::clampToInt32(value);
     }
     void beforeHit(SpellMissInfo missInfo)
     {
@@ -378,6 +394,7 @@ private:
     SpellInfo const* _info;
     bool _dummy;
     bool _warnedTargets = false;
+    bool _warnedCast = false;
 };
 
 void forever_lua_spell_script::Register()
@@ -560,7 +577,7 @@ private:
         if (r.values.size() >= 1 && boolOf(r.values[0], flag))
             isPeriodic = flag;
         if (r.values.size() >= 2 && numberOf(r.values[1], number))
-            periodicTimer = static_cast<int32>(number);
+            periodicTimer = flh::clampToInt32(number);
     }
     bool checkProc(ProcEventInfo& info)
     {

@@ -1,6 +1,8 @@
 #include "SpellHooks.h"
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 
 namespace flh
 {
@@ -69,6 +71,26 @@ bool effectHookFits(uint32_t effectName, std::vector<uint32_t> const& effectType
     if (!effectName)   // SPELL_EFFECT_ANY / EFFECT_ALL
         return true;
     return std::find(effectTypes.begin(), effectTypes.end(), effectName) != effectTypes.end();
+}
+
+uint32_t clampToUint32(double value)
+{
+    if (std::isnan(value) || value <= 0)   // also maps -0 and NaN to 0
+        return 0;
+    if (value >= static_cast<double>((std::numeric_limits<uint32_t>::max)()))
+        return (std::numeric_limits<uint32_t>::max)();
+    return static_cast<uint32_t>(value);
+}
+
+int32_t clampToInt32(double value)
+{
+    if (std::isnan(value))
+        return 0;
+    if (value <= static_cast<double>((std::numeric_limits<int32_t>::min)()))
+        return (std::numeric_limits<int32_t>::min)();
+    if (value >= static_cast<double>((std::numeric_limits<int32_t>::max)()))
+        return (std::numeric_limits<int32_t>::max)();
+    return static_cast<int32_t>(value);
 }
 
 namespace
