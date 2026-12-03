@@ -187,6 +187,50 @@ TEST_CASE("C14: a target list keeps only live objects of the spell's own map ins
     CHECK(none.dropped == items.size());
 }
 
+TEST_CASE("C14: a foreign-map target handle never reaches the resolver")
+{
+    // The spy stands in for the host's store lookup (findMap + the map's object store): a handle that names another
+    // map must be refused from the handle alone, before the resolver runs on this thread.
+    fl::HandleData const here = FakeHost::creature(1, 4, 7);
+    fl::HandleData const otherInstance = FakeHost::creature(2, 4, 8);
+    fl::HandleData const otherMap = FakeHost::creature(3, 5, 7);
+    fl::HandleData const otherObject = FakeHost::gameObject(4, 5, 7);
+    fl::HandleData const otherCorpse = FakeHost::corpse(5, 6, 9);
+    fl::HandleData const player = FakeHost::player(6, 9, 9);   // a player handle may be stale: always asked
+    std::vector<fl::HandleData> asked;
+    auto spy = [&asked](fl::HandleData const& h) -> std::optional<flh::MapKey> {
+        asked.push_back(h);
+        return flh::MapKey{h.mapId, h.instanceId};
+    };
+    std::vector<fl::EventValue> const items{fl::EventValue(otherInstance), fl::EventValue(otherMap),
+                                            fl::EventValue(otherObject), fl::EventValue(otherCorpse),
+                                            fl::EventValue(player), fl::EventValue(here)};
+    flh::SpellTargets const kept = flh::spellTargetsOnMap(items, flh::MapKey{4, 7}, spy);
+    // Only the object of the spell's map and the player were resolved; the player's own map refuses it afterwards.
+    REQUIRE(asked.size() == 2);
+    CHECK(asked[0] == player);
+    CHECK(asked[1] == here);
+    REQUIRE(kept.kept.size() == 1);
+    CHECK(kept.kept[0] == here);
+    CHECK(kept.dropped == items.size() - 1);
+
+    // A player the host's record places on the spell's map is kept, even though its handle was made on another map.
+    std::vector<fl::HandleData> moved;
+    auto record = [&moved](fl::HandleData const& h) -> std::optional<flh::MapKey> {
+        moved.push_back(h);
+        if (h.kind == fl::ObjKind::Player)
+            return flh::MapKey{4, 7};
+        return flh::MapKey{h.mapId, h.instanceId};
+    };
+    std::vector<fl::EventValue> const withPlayer{fl::EventValue(player), fl::EventValue(otherMap)};
+    flh::SpellTargets const joined = flh::spellTargetsOnMap(withPlayer, flh::MapKey{4, 7}, record);
+    REQUIRE(joined.kept.size() == 1);
+    CHECK(joined.kept[0] == player);
+    CHECK(joined.dropped == 1);
+    REQUIRE(moved.size() == 1);   // only the player: the foreign creature never reached the record lookup
+    CHECK(moved[0] == player);
+}
+
 TEST_CASE("C14: the target-hook kinds mirror the core's selection-category rules")
 {
     using flh::TargetCategory;

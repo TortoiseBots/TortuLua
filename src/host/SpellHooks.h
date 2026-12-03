@@ -26,7 +26,10 @@ struct SpellTargets
     size_t dropped = 0;   // non-handles, gone objects and objects of another map
 };
 // `spellMap` is the caster's map, none when the caster is not in the world (then nothing survives). `resolve` answers
-// the object's CURRENT map key, nothing when it is gone or out of the world.
+// the object's CURRENT map key, nothing when it is gone or out of the world. It is only called for a handle that may be
+// on the spell's map: a non-player handle of another map (a creature, game object or corpse never changes map) is
+// dropped without a lookup, so the caller never touches another map's object store. A player handle may be stale (a
+// player moves), so `resolve` must answer players from the host's thread-safe player record, never from the object.
 SpellTargets spellTargetsOnMap(std::vector<fl::EventValue> const& items, std::optional<MapKey> spellMap,
                                std::function<std::optional<MapKey>(fl::HandleData const&)> const& resolve);
 

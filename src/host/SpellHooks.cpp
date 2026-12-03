@@ -23,7 +23,17 @@ SpellTargets spellTargetsOnMap(std::vector<EventValue> const& items, std::option
     for (EventValue const& value : items)
     {
         auto const* handle = std::get_if<fl::HandleData>(&value.v);
-        std::optional<MapKey> const map = handle && resolve ? resolve(*handle) : std::nullopt;
+        // A creature, game object or corpse names the map it lives on and never changes it: another map's handle is
+        // dropped here, before any lookup, so this thread never runs findMap + the other map's object store. A player
+        // can leave the map its handle names; its CURRENT map therefore comes from `resolve`, which the host answers
+        // from its thread-safe player record, never by touching the player object.
+        if (!handle || (handle->kind != fl::ObjKind::Player &&
+                        (handle->mapId != spellMap->map || handle->instanceId != spellMap->instance)))
+        {
+            ++out.dropped;
+            continue;
+        }
+        std::optional<MapKey> const map = resolve ? resolve(*handle) : std::nullopt;
         if (!map || *map != *spellMap)
         {
             ++out.dropped;

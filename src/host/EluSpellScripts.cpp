@@ -252,11 +252,18 @@ private:
         if (!after || !*after)
             return;
         // The handler's table is rebuilt for this spell's map: a kept handle of another map (or a name lookup) must never
-        // enter the list this map's thread will touch.
-        flh::SpellTargets const kept = flh::spellTargetsOnMap((*after)->items, spellScope(GetSpell()),
-                                                              [](fl::HandleData const& handle) {
-                                                                  return mapOf(flh::findObject(handle));
-                                                              });
+        // enter the list this map's thread will touch. spellTargetsOnMap refuses a non-player handle of another map
+        // before any lookup; a player's handle may be stale, so its current map comes from the host's player record
+        // (the player table is the thread-safe lookup, and the record is read instead of the player object).
+        flh::SpellTargets const kept = flh::spellTargetsOnMap(
+            (*after)->items, spellScope(GetSpell()), [](fl::HandleData const& handle) -> std::optional<flh::MapKey> {
+                if (handle.kind != fl::ObjKind::Player)
+                    return mapOf(flh::findObject(handle));   // the handle names this spell's map: this map's own store
+                uint32_t mapId = 0, instanceId = 0;
+                if (!flh::currentMapOf(handle, mapId, instanceId))
+                    return std::nullopt;
+                return flh::MapKey{mapId, instanceId};
+            });
         if (kept.dropped)
             warnDroppedTargets("object area target list", kept.dropped);
         std::list<WorldObject*> out;
