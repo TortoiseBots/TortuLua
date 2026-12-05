@@ -60,10 +60,10 @@ bool ownsNotifyEvents(std::string_view scriptName, bool gameObject);
 //
 // One update of lag (COVERAGE documents it): the watch starts when the instance LOADs and lasts until the map is gone, so
 // an ask reads the last world update that evaluated the instance; an update with no registered handler publishes false
-// (the core's own answer), and the next update picks a handler up as soon as one exists. Only an ask that arrives before
-// the instance's first world update after LOAD (or one for an instance that LOADed before the module attached) reports
-// false. A change (an encounter starts or ends) is therefore visible from the second ask that follows it in the same
-// world tick.
+// (the core's own answer), and the next update picks a handler up as soon as one exists. An ask the core makes in the
+// same stack as the map creation (before the instance's first world update), or one for an instance that LOADed before
+// the module attached, reports false. A change (an encounter starts or ends) is therefore visible from the second ask
+// that follows it in the same world tick.
 class InstanceEncounterStates
 {
 public:

@@ -71,6 +71,18 @@ int instanceEventOnly(lua_State* L, char const* what, uint32_t event)
                                      : "CHECK_ENCOUNTER (7)";
     return luaL_error(L, "%s: %s fires only for dungeon and raid maps (core hook C11)", what, which);
 }
+// The optional 4th argument (`shots`, our extension of the docs' Register* signature). CHECK_ENCOUNTER is a query, not a
+// notification: the world update evaluates it every tick for as long as the instance is up, so a shot count would be
+// spent by evaluations the core never asked for and the first real ask could find no handler (and report false for a
+// running fight). Refuse it instead of guessing what "one shot" means for a query.
+uint32_t registrationShots(lua_State* L, char const* what, uint32_t event)
+{
+    uint32_t const shots = static_cast<uint32_t>(optUInt(L, 4, 0));
+    if (event == 7 && shots != 0)
+        luaL_error(L, "%s: CHECK_ENCOUNTER (7) has no shot count: the world update evaluates the handler every tick "
+                      "while the instance is up", what);
+    return shots;
+}
 int pRegisterMap(lua_State* L)
 {
     uint32_t mapId = argUInt(L, 1, "map_id");
@@ -83,7 +95,7 @@ int pRegisterMap(lua_State* L)
                                                    "(7) fire only for dungeon and raid maps (core hook C11)");
     if (instanced && !instanceEventAvailable(L, event))
         return instanceHookGap(L, "RegisterMapEvent on a dungeon or raid map");
-    addHandlerAt(L, EluKind::Map, mapId, event, 3, static_cast<uint32_t>(optUInt(L, 4, 0)));
+    addHandlerAt(L, EluKind::Map, mapId, event, 3, registrationShots(L, "RegisterMapEvent", event));
     return 0;   // the docs say RegisterMapEvent returns nothing
 }
 int pRegisterInstance(lua_State* L)
@@ -92,7 +104,7 @@ int pRegisterInstance(lua_State* L)
     uint32_t event = argUInt(L, 2, "event");
     if (!instanceEventAvailable(L, event))
         return instanceHookGap(L, "RegisterInstanceEvent");
-    addHandlerAt(L, EluKind::Instance, instanceId, event, 3, static_cast<uint32_t>(optUInt(L, 4, 0)));
+    addHandlerAt(L, EluKind::Instance, instanceId, event, 3, registrationShots(L, "RegisterInstanceEvent", event));
     lua_pop(L, 1);   // the docs say RegisterInstanceEvent returns nothing
     return 0;
 }

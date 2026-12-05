@@ -461,6 +461,16 @@ TEST_CASE("C11: the CHECK_ENCOUNTER watch starts at instance LOAD and outlives a
     rig.router.drainHooks(flh::MapKey{30, 5});   // the queued LOAD registers the CHECK handler
     CHECK(hooks.refreshInstanceEncounter(30, 5));   // the same tick's update now sees it
     CHECK(hooks.instanceEncounter(30, 5));
+
+    // Several world updates before the first ask: the handler stays (it has no shot budget), so the ask still sees the
+    // fight. A shot count on CHECK_ENCOUNTER is refused: background evaluations would spend it.
+    for (int i = 0; i < 5; ++i)
+        CHECK(hooks.refreshInstanceEncounter(30, 5));
+    CHECK(hooks.instanceEncounter(30, 5));
+    fl::CallResult const refused = rig.run("RegisterInstanceEvent(5, 7, function() return true end, 1)");
+    REQUIRE_FALSE(refused.ok);
+    CHECK(refused.error.find("CHECK_ENCOUNTER (7) has no shot count") != std::string::npos);
+    CHECK(rig.run("RegisterMapEvent(30, 7, function() return true end, 1)").ok == false);
 }
 
 TEST_CASE("C11: CHECK_ENCOUNTER answers while another thread holds the Lua lock")

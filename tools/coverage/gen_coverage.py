@@ -121,7 +121,8 @@ EVENT_NOTES = {
                 "fires; the hook never runs Lua on the asking thread, it answers the value the world update published "
                 "from the handler one update earlier (the watch starts at instance LOAD and lasts until the map is "
                 "gone, so a fight already running when the instance loads is visible from the first ask after that "
-                "update)",
+                "update; an ask in the same stack as the map creation, before the first update, still reads false). "
+                "It is a query, so the registration takes no shot count",
     ("player", 38): "0.1.41: the core's quest-log abandon only (no reward, no core removal); older cores need C5",
     ("map", 5): "dungeon and raid maps only (C11): the C1 add hook forwards it; registering it for a world map raises",
     ("map", 6): "dungeon and raid maps only (C11): the C2 add hook forwards it; registering it for a world map raises",
@@ -207,7 +208,9 @@ GLOBAL_NOTES = {
                              "published by the world update, not run in the hook (the core asks from any thread): the "
                              "watch starts at LOAD, lasts until the map is gone and every ask reports the last world "
                              "update's answer, so a fight running when the instance loads is visible from the first "
-                             "ask after that update. "
+                             "ask after that update (an ask the core makes in the same stack as the map creation, "
+                             "before the first update, still reads false). CHECK_ENCOUNTER is a query, so its "
+                             "registration takes no shot count. "
                              "An instance id is the core's runtime id and is reused, including by a later run of the "
                              "same dungeon, so a handler that keeps per-run state re-registers for each run and clears "
                              "it (ClearInstanceEvents) when the run ends",
