@@ -1513,12 +1513,14 @@ void Engine::rebuildListenIndex()
     for (auto const& e : _eluHandlers)
     {
         EluHandler const& h = e.second;
+        // anyKeys: somebody listens to (kind, event) at all, for an entry or for one unique creature (the dummy-effect
+        // arming asks this; a unique handler alone must arm its family too).
+        idx->anyKeys.insert(anyHash(h.kind, h.event));
         if (h.unique)
             idx->uniqueKeys.insert(uniqueHash(h.kind, h.unique->lo, h.unique->instance, h.event));
         else
         {
             idx->entryKeys.insert(entryHash(h.kind, h.entry, h.event));
-            idx->anyKeys.insert(anyHash(h.kind, h.event));
             if (h.event < 32)
                 idx->entryMasks[(static_cast<uint64_t>(h.kind) << 32) | h.entry] |= 1u << h.event;
         }

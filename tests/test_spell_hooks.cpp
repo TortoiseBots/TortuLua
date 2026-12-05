@@ -6,6 +6,7 @@
 #include "CoreHooks.h"
 #include "HookQueue.h"
 #include "SpellHooks.h"
+#include "engine/GuidText.h"
 #include "engine/StateSet.h"
 
 #include <atomic>
@@ -375,6 +376,25 @@ TEST_CASE("C9: the dummy effect reaches the creature, game object and item famil
     // No dummy handler at all: the loader attaches nothing.
     rig.ok("ClearCreatureEvents() ClearGameObjectEvents() ClearItemEvents()");
     CHECK_FALSE(rig.dispatch.anyDummy());
+}
+
+TEST_CASE("C9: a unique-creature dummy handler alone arms the dummy hook")
+{
+    SpellRig rig(kSpell | kC1 | kC2);
+    fl::HandleData const caster = FakeHost::creature(5, 1);
+    fl::HandleData const creature = FakeHost::creature(1, 1, 0, 77);
+    rig.host.add(caster, fl::ObjectInfo());
+    rig.host.add(creature, fl::ObjectInfo());
+    REQUIRE_FALSE(rig.dispatch.anyDummy());
+    // The only dummy listener is one unique creature: the arming index must see it, or the family is never hooked and the
+    // handler would start firing only once an unrelated entry-based dummy handler is registered.
+    rig.ok("log = '' RegisterUniqueCreatureEvent('" + fl::guidText(creature.guid) +
+           "', 0, 30, function(e, caster, spell, eff, c) log = log .. 'u' return true end)");
+    CHECK(rig.dispatch.anyDummy());
+    std::vector<fl::EventValue> args{fl::EventValue(caster), fl::EventValue(100), fl::EventValue(1),
+                                     fl::EventValue(creature)};
+    rig.dispatch.dummy(fl::EluKind::Creature, flh::Subject{creature, 77}, 30, std::move(args), kMap);
+    CHECK(rig.ok("return log") == "u");
 }
 
 TEST_CASE("C11: instance LOAD queues the save payload; CHECK_ENCOUNTER answers what the world update published")
