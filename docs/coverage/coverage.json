@@ -254,7 +254,7 @@
   },
   "RegisterInstanceEvent": {
    "status": "implemented",
-   "note": "CREATURE_CREATE (5) and GAMEOBJECT_CREATE (6) come from the C1/C2 hooks (0.1.40), LOAD (2) and CHECK_ENCOUNTER (7) from WorldScript's instance hooks (0.1.41); INITIALIZE (1), UPDATE (3) and PLAYER_ENTER (4) still need InstanceScript forwarding. CHECK_ENCOUNTER is published by the world update, not run in the hook (the core asks from any thread): the first ask of an instance reports false and later asks the answer of the last world update. An instance id is the core's runtime id and is reused, including by a later run of the same dungeon, so a handler that keeps per-run state re-registers for each run and clears it (ClearInstanceEvents) when the run ends"
+   "note": "CREATURE_CREATE (5) and GAMEOBJECT_CREATE (6) come from the C1/C2 hooks (0.1.40), LOAD (2) and CHECK_ENCOUNTER (7) from WorldScript's instance hooks (0.1.41); INITIALIZE (1), UPDATE (3) and PLAYER_ENTER (4) still need InstanceScript forwarding. CHECK_ENCOUNTER is published by the world update, not run in the hook (the core asks from any thread): the watch starts at LOAD and every ask reports the last world update's answer, so a fight running when the instance loads is visible from the first ask after that update. An instance id is the core's runtime id and is reused, including by a later run of the same dungeon, so a handler that keeps per-run state re-registers for each run and clears it (ClearInstanceEvents) when the run ends"
   },
   "RegisterItemEvent": {
    "status": "implemented"
@@ -5178,10 +5178,10 @@
     "note": "world (continent) maps only; dungeons and raids need C11"
    },
    "24": {
-    "status": "stub",
+    "status": "implemented",
     "name": "TRIGGER_ON_TRIGGER",
-    "note": "stub: needs core hook C8",
-    "requires": "C8"
+    "requires": null,
+    "note": "0.1.41: every trigger entered, notify only (OnAreaTrigger); the forever_lua_areatrigger ScriptName can skip the core's default"
    },
    "25": {
     "status": "implemented",
@@ -5229,16 +5229,16 @@
     "requires": null
    },
    "34": {
-    "status": "stub",
+    "status": "implemented",
     "name": "GAME_EVENT_START",
-    "note": "stub: needs core hook C7",
-    "requires": "C7"
+    "requires": null,
+    "note": "0.1.41: OnGameEventStart, queued to the next world update; without the hook, polled once per tick"
    },
    "35": {
-    "status": "stub",
+    "status": "implemented",
     "name": "GAME_EVENT_STOP",
-    "note": "stub: needs core hook C7",
-    "requires": "C7"
+    "requires": null,
+    "note": "0.1.41: OnGameEventStop, queued to the next world update; without the hook, polled once per tick"
    }
   },
   "player": {
@@ -5440,10 +5440,10 @@
     "requires": "C5"
    },
    "38": {
-    "status": "stub",
+    "status": "implemented",
     "name": "QUEST_ABANDON",
-    "note": "stub: needs core hook C5",
-    "requires": "C5"
+    "requires": null,
+    "note": "0.1.41: the core's quest-log abandon only (no reward, no core removal); older cores need C5"
    },
    "39": {
     "status": "stub",
@@ -5997,7 +5997,7 @@
     "status": "implemented",
     "name": "CHECK_ENCOUNTER",
     "requires": null,
-    "note": "implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39 and 0.1.40; dungeon and raid maps only (C11 CHECK_ENCOUNTER): a world map registration is accepted but never fires; the hook never runs Lua on the asking thread, it answers the value the world update published from the handler one update earlier (the first ask of an instance reports false)"
+    "note": "implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39 and 0.1.40; dungeon and raid maps only (C11 CHECK_ENCOUNTER): a world map registration is accepted but never fires; the hook never runs Lua on the asking thread, it answers the value the world update published from the handler one update earlier (the watch starts at instance LOAD, so a fight already running when the instance loads is visible from the first ask after that update)"
    }
   },
   "instance": {

@@ -228,6 +228,61 @@ EventResult EluRouter::playerCommand(std::optional<MapKey> scope, EventValue pla
     return fireIn(scope, EluKind::Player, 0, 42, {std::move(player), EventValue(command)});
 }
 
+size_t EluRouter::pollGameEvents(std::function<std::vector<uint32_t>()> const& active) const
+{
+    std::shared_ptr<fl::Engine> e = engine(EluKind::Server, std::nullopt);
+    if (!e)
+        return 0;
+    if (fl::hasCoreHook(e->config(), fl::CoreHook::GameEvents))
+        return 0;   // the native WorldScript hook is the active path: never poll as well, or every event fires twice
+    if (!e->listeningEluna(EluKind::Server, 0, 34) && !e->listeningEluna(EluKind::Server, 0, 35))
+        return 0;
+    return e->pollGameEvents(active());
+}
+
+void EluRouter::gameEvent(uint32_t id, bool started) const
+{
+    std::shared_ptr<fl::Engine> e = engine(EluKind::Server, std::nullopt);
+    if (!e || e->config().mode != fl::EngineMode::Eluna ||
+        !fl::hasCoreHook(e->config(), fl::CoreHook::GameEvents))
+        return;   // test mode, or a core without the hook (the poll is the path there)
+    if (!e->listeningEluna(EluKind::Server, 0, started ? 34 : 35))
+        return;
+    e->queueGameEvent(id, started);
+}
+
+size_t EluRouter::drainGameEvents() const
+{
+    std::shared_ptr<fl::Engine> e = engine(EluKind::Server, std::nullopt);
+    return e ? e->drainGameEvents() : 0;
+}
+
+void EluRouter::areaTriggerNotify(std::optional<MapKey> scope, EventValue player, uint32_t triggerId) const
+{
+    // The core then runs the trigger's own script and its default handling unchanged: the (void) answer is dropped.
+    fireIn(scope, EluKind::Server, 0, 24, {std::move(player), EventValue(static_cast<int64_t>(triggerId))});
+}
+
+bool EluRouter::areaTrigger(std::optional<MapKey> scope, EventValue player, uint32_t triggerId) const
+{
+    // docs: on_trigger (event, player, trigger id); StopOnTrue: true = handled, the core skips its default.
+    return fireIn(scope, EluKind::Server, 0, 24,
+                  {std::move(player), EventValue(static_cast<int64_t>(triggerId))}).handled;
+}
+
+EventResult EluRouter::questStatusChanged(std::optional<MapKey> scope, EventValue player, uint32_t questId,
+                                          uint32_t status) const
+{
+    return fireIn(scope, EluKind::Player, 0, 51,
+                  {std::move(player), EventValue(static_cast<int64_t>(questId)),
+                   EventValue(static_cast<int64_t>(status))});
+}
+
+EventResult EluRouter::questAbandoned(std::optional<MapKey> scope, EventValue player, uint32_t questId) const
+{
+    return fireIn(scope, EluKind::Player, 0, 38, {std::move(player), EventValue(static_cast<int64_t>(questId))});
+}
+
 EventResult EluRouter::spellEvent(uint32_t spellId, uint32_t event, std::vector<EventValue>& args,
                                   std::optional<MapKey> scope) const
 {

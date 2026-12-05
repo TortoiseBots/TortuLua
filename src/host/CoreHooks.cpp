@@ -75,6 +75,14 @@ bool InstanceEncounterStates::noteAsked(MapKey key)
     return _states.try_emplace(std::make_pair(key.map, key.instance), false).first->second.load(std::memory_order_relaxed);
 }
 
+void InstanceEncounterStates::watch(MapKey key)
+{
+    std::lock_guard<std::mutex> lock(_mutex);
+    // The instance LOAD runs on the world thread that created the map: one insert, starting at false so an ask before
+    // the next world update answers the core's default. An existing entry keeps its published answer.
+    _states.try_emplace(std::make_pair(key.map, key.instance), false);
+}
+
 std::vector<MapKey> InstanceEncounterStates::watching() const
 {
     std::lock_guard<std::mutex> lock(_mutex);
@@ -344,6 +352,32 @@ bool HookDispatch::itemUse(std::optional<MapKey> scope, uint32_t entry, EventVal
     return _router.itemUse(scope, entry, std::move(player), std::move(item), std::move(target));
 }
 
+EventResult HookDispatch::questAbandoned(std::optional<MapKey> scope, EventValue player, uint32_t questId) const
+{
+    if (!has(fl::CoreHook::QuestAbandon))
+        return EventResult();
+    return _router.questAbandoned(scope, std::move(player), questId);
+}
+
+void HookDispatch::areaTrigger(std::optional<MapKey> scope, EventValue player, uint32_t triggerId) const
+{
+    if (!has(fl::CoreHook::AreaTrigger))
+        return;
+    _router.areaTriggerNotify(scope, std::move(player), triggerId);
+}
+
+bool HookDispatch::ownsAreaTriggerScript(std::string_view name)
+{
+    return name == "forever_lua_areatrigger";
+}
+
+void HookDispatch::gameEvent(uint32_t id, bool started) const
+{
+    if (!has(fl::CoreHook::GameEvents))
+        return;
+    _router.gameEvent(id, started);
+}
+
 namespace
 {
 uint64_t steadyNowMs()
@@ -358,6 +392,10 @@ void HookDispatch::instanceLoaded(uint32_t mapId, uint32_t instanceId, std::opti
     if (!has(fl::CoreHook::InstanceHooks))
         return;
     MapKey const key{mapId, instanceId};
+    // Start the CHECK_ENCOUNTER watch here rather than at the first ask: an instance whose encounter is already running
+    // when it loads then answers from the first world update after LOAD, not from the first ask plus one update. The
+    // update forgets the key again when nobody listens to CHECK_ENCOUNTER.
+    instanceEncounters().watch(key);
     // docs: (event, instance_data, map). This core has no generic instance data table; the hook's save payload is the
     // docs' instance_data (nil for a fresh instance).
     std::vector<EventValue> args{EventValue(), mapArgument(key)};

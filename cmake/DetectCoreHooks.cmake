@@ -1,7 +1,8 @@
-# ForeverLua: detect the core hooks of the maintainers' API specification, section 6 (C1-C4, plus C9/C14 and C11) in the
-# ScriptMgr.h of the core the module is built against, and turn them into FL_CORE_HOOK_* macros (cmake/core_hooks.h.in).
-# The module compiles the hook adapters only when the declaration is really there, and the engine is told the same set at
-# runtime, so it logs a "needs core hook" line exactly for the hooks the core lacks.
+# ForeverLua: detect the core hooks of the maintainers' API specification, section 6 (C1-C4, plus the single 0.1.41 hooks
+# C5, C7 and C8, and C9/C14 and C11) in the ScriptMgr.h of the core the module is built against, and turn them into
+# FL_CORE_HOOK_* macros (cmake/core_hooks.h.in). The module compiles the hook adapters only when the declaration is
+# really there, and the engine is told the same set at runtime, so it logs a "needs core hook" line exactly for the hooks
+# the core lacks.
 #
 # C1/C2 are notify-only hooks (the module never replaces a creature or game object AI): AllCreatureScript with
 # OnCreatureAddWorld/OnCreatureRemoveWorld, plus the combat notifications OnCreatureEngage/OnCreatureLeaveCombat/
@@ -82,6 +83,9 @@ function(forever_lua_detect_core_hooks HEADER)
     set(_gossip 0)
     set(_itemuse 0)
     set(_command 0)
+    set(_quest_abandon 0)
+    set(_game_events 0)
+    set(_area_trigger 0)
     set(_spell_scripts 0)
     set(_instance_hooks 0)
     if(EXISTS "${HEADER}")
@@ -125,6 +129,18 @@ function(forever_lua_detect_core_hooks HEADER)
             endif()
             _forever_lua_has_method("${_playerBody}" "OnItemUse" _itemuse)
             _forever_lua_has_method("${_playerBody}" "OnCommand" _command)
+            # C5/C8: the single 0.1.41 player hooks this module uses (QUEST_ABANDON, TRIGGER_ON_TRIGGER).
+            _forever_lua_has_method("${_playerBody}" "OnQuestAbandon" _quest_abandon)
+            _forever_lua_has_method("${_playerBody}" "OnAreaTrigger" _area_trigger)
+        endif()
+        # C7: WorldScript::OnGameEventStart and OnGameEventStop as a pair (one without the other is no replacement for the
+        # poll: a script would see starts and never the matching stops). Inside that class only.
+        if(NOT "${_worldBody}" STREQUAL "")
+            _forever_lua_has_method("${_worldBody}" "OnGameEventStart" _ge_start)
+            _forever_lua_has_method("${_worldBody}" "OnGameEventStop" _ge_stop)
+            if(_ge_start AND _ge_stop)
+                set(_game_events 1)
+            endif()
         endif()
         # C9/C14: GlobalSpellScriptLoader (both a spell and an aura script: the 23 spell events and the dummy effect
         # events ride on that one loader).
@@ -168,11 +184,20 @@ function(forever_lua_detect_core_hooks HEADER)
     if(_c2_use)
         math(EXPR _mask "${_mask} + 64")
     endif()
-    if(_spell_scripts)
+    if(_quest_abandon)
         math(EXPR _mask "${_mask} + 128")
     endif()
-    if(_instance_hooks)
+    if(_game_events)
         math(EXPR _mask "${_mask} + 256")
+    endif()
+    if(_area_trigger)
+        math(EXPR _mask "${_mask} + 512")
+    endif()
+    if(_spell_scripts)
+        math(EXPR _mask "${_mask} + 1024")
+    endif()
+    if(_instance_hooks)
+        math(EXPR _mask "${_mask} + 2048")
     endif()
 
     set(FL_CORE_HOOK_C1 "${_c1}" PARENT_SCOPE)
@@ -182,6 +207,9 @@ function(forever_lua_detect_core_hooks HEADER)
     set(FL_CORE_HOOK_C3_GOSSIP "${_gossip}" PARENT_SCOPE)
     set(FL_CORE_HOOK_C3_ITEM_USE "${_itemuse}" PARENT_SCOPE)
     set(FL_CORE_HOOK_C4 "${_command}" PARENT_SCOPE)
+    set(FL_CORE_HOOK_C5_QUEST_ABANDON "${_quest_abandon}" PARENT_SCOPE)
+    set(FL_CORE_HOOK_C7_GAME_EVENTS "${_game_events}" PARENT_SCOPE)
+    set(FL_CORE_HOOK_C8_AREA_TRIGGER "${_area_trigger}" PARENT_SCOPE)
     set(FL_CORE_HOOK_SPELL_SCRIPTS "${_spell_scripts}" PARENT_SCOPE)
     set(FL_CORE_HOOK_INSTANCE_HOOKS "${_instance_hooks}" PARENT_SCOPE)
     set(FL_CORE_HOOK_MASK "${_mask}" PARENT_SCOPE)

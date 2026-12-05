@@ -2,11 +2,22 @@
 
 ## Unreleased
 
+* **The three approximation events on the pinned core's own hooks (part of #18):** server
+  `GAME_EVENT_START`/`GAME_EVENT_STOP` (34/35) come from `WorldScript::OnGameEventStart`/`OnGameEventStop`: the hook only
+  queues the event id and the next world update runs the handler, so a start and a stop inside one tick both fire and the
+  handler never runs inside the game-event manager; player `QUEST_ABANDON` (38) comes from
+  `PlayerScript::OnQuestAbandon`, the real quest-log abandon (a reward or a quest the core removes itself never fires
+  it); server `TRIGGER_ON_TRIGGER` (24) comes from `PlayerScript::OnAreaTrigger` for every trigger a player enters,
+  notify only, while the `AreaTriggerScript` named `forever_lua_areatrigger` stays for the one thing that hook cannot do
+  (a handler's `true` skips the core's default). All three hooks are detected by CMake (mask 4095 on ForeverCore 0.1.41,
+  mask 127 on 0.1.40). On a core without them, 38 stays a documented stub (`needs core hook C5`), 34/35 keep the
+  once-per-tick poll and 24 keeps the ScriptName interim path; exactly one path is active for each. `docs/COVERAGE.md`,
+  the event type hints and `knowledge/modes/eluna-mode.md` document both.
 * **Spell and aura events for any spell (C9/C14, ForeverCore 0.1.41):** one `GlobalSpellScriptLoader` attaches a
   `SpellScript`/`AuraScript` to a spell only when at least one Lua handler is registered for its id, so an unscripted
   spell pays no hook object. All 23 `RegisterSpellEvent` events forward the documented arguments (spell/aura/effect
   handles, effect index, target list, proc info) and returns (prevent application/tick/effect handling, cast result,
-  amounts, destination). Everything compiles out on 0.1.39 and 0.1.40 (detection bits: the mask is 511 on 0.1.41,
+  amounts, destination). Everything compiles out on 0.1.39 and 0.1.40 (detection bits: the mask is 4095 on 0.1.41,
   127 on 0.1.40, 28 on 0.1.39).
 * **Dummy and script effect events (C9, ForeverCore 0.1.41):** the `SPELL_EFFECT_DUMMY` and `SPELL_EFFECT_SCRIPT_EFFECT`
   events of the creature (30), game object (3) and item (1) families fire for the spell's target through the same loader;
@@ -22,10 +33,10 @@
   raid map and `RegisterInstanceEvent(instance_id, 2|7, fn)` work without a database-bound `InstanceMapScript`. LOAD is
   queued from the core's map-creation call and its `instance_data` is the instance save payload string (or `nil`).
   CHECK_ENCOUNTER runs no Lua in the core hook (the core may ask from any thread): the world update runs the handler
-  with the maps idle and publishes its answer per instance, and the hook reads it, so the first ask of an instance
-  reports `false` and later asks the answer of the last world update (one update of lag). Only a handler's `true`
-  reports an encounter in progress, so the core's own answer stays otherwise. Instance `INITIALIZE`/`UPDATE`/
-  `PLAYER_ENTER` still need `InstanceScript` forwarding.
+  with the maps idle and publishes its answer per instance, and the hook reads it, so an ask that arrives after the
+  instance LOAD but before its first world update reports `false`, and later asks report the last world update's answer
+  (one update of lag). Only a handler's `true` reports an encounter in progress, so the core's own answer stays
+  otherwise. Instance `INITIALIZE`/`UPDATE`/`PLAYER_ENTER` still need `InstanceScript` forwarding.
 * **Engine:** a positional-table event argument (the spell target-select events) is read back after every handler, so
   an in-place change reaches the core; a transient `Spell`/`Aura`/`AuraEffect`/`ElunaProcInfo` handle now stays valid
   for every handler of one dispatch and is stale after it. The transient store belongs to the thread that created the
@@ -63,8 +74,9 @@
   `forever_lua_gameobject` AIs are skipped because they fire the same events themselves; a creature or game object with
   any other `ScriptName` (a C++ boss, `npc_guard_generic`) now sends `ENTER_COMBAT`, `LEAVE_COMBAT`, `DIED`, `SPAWN`
   and `USE` to Lua as well.
-* **Coverage for 0.1.40:** `docs/COVERAGE.md` is computed with C1-C4 present (C5-C14 still absent), and the event type
-  hints are regenerated from it.
+* **Coverage on the pinned core:** `docs/COVERAGE.md` is computed with the hooks the pinned core has (C1-C4 and, since
+  0.1.41, the C5 quest-abandon hook, C7 game events and C8 area trigger; the other C5-C14 absent except the C11 create
+  events forwarded from C1/C2), and the event type hints are regenerated from it.
 
 * **Eluna API coverage (0.3.0, part of #17):** `Creature` 87 -> 90 implemented, 0 -> 4 stubs, 7 -> 0 missing
   (93% -> 96% implemented, 93% -> 100% resolvable). The seven documented Creature methods are implemented or honest

@@ -58,15 +58,19 @@ bool ownsNotifyEvents(std::string_view scriptName, bool gameObject);
 // the hook has asked about and stores their answer per instance. The hook's own reads and writes are two atomic-like
 // operations under this store's small mutex; the Lua handlers run outside it.
 //
-// One update of lag (COVERAGE documents it): the first ask of an instance reports false, every later ask the answer of
-// the last world update. A change (an encounter starts or ends) is therefore visible from the second ask that follows it
-// in the same world tick.
+// One update of lag (COVERAGE documents it): the watch starts when the instance LOADs, so an ask that follows the load
+// reads the last world update that evaluated it; only an ask that arrives before the instance's first world update after
+// LOAD (or one for an instance that LOADed before the module attached) reports false. A change (an encounter starts or
+// ends) is therefore visible from the second ask that follows it in the same world tick.
 class InstanceEncounterStates
 {
 public:
     // The hook's whole interaction: record that `key` was asked (the world update keeps evaluating it from now on) and
     // answer the last published value. False when nothing was published yet.
     bool noteAsked(MapKey key);
+    // Start watching `key` without asking (the instance LOAD hook): the world update evaluates its CHECK handlers from
+    // this point on, so the first ask that follows reads their answer instead of a default false.
+    void watch(MapKey key);
     // The world update: one snapshot of the instances it evaluates this tick.
     std::vector<MapKey> watching() const;
     bool anyWatching() const;
@@ -162,6 +166,21 @@ public:
     // True = stop the item use (the core then runs neither the ItemScript nor the item's spell).
     bool itemUse(std::optional<MapKey> scope, uint32_t entry, fl::EventValue player, fl::EventValue item,
                  fl::EventValue target) const;
+
+    // C5: PlayerScript::OnQuestAbandon (ForeverCore 0.1.41): docs QUEST_ABANDON (38), (event, player, quest id). Runs on
+    // the player's thread and fires synchronously in its map scope, like OnQuestStatusChange; notify only.
+    fl::EventResult questAbandoned(std::optional<MapKey> scope, fl::EventValue player, uint32_t questId) const;
+
+    // C8: PlayerScript::OnAreaTrigger (ForeverCore 0.1.41): docs TRIGGER_ON_TRIGGER (24) for every trigger, enter
+    // only (the Lua table has no leave event). Notify only, the hook is void: a trigger whose areatrigger_scripts row
+    // names forever_lua_areatrigger is left to that ScriptName, which can return true and skip the core's default.
+    void areaTrigger(std::optional<MapKey> scope, fl::EventValue player, uint32_t triggerId) const;
+    // True when a trigger's ScriptName is the module's area trigger script (the native hook skips those triggers).
+    static bool ownsAreaTriggerScript(std::string_view name);
+
+    // C7: WorldScript::OnGameEventStart/Stop (ForeverCore 0.1.41): docs GAME_EVENT_START (34) / GAME_EVENT_STOP (35),
+    // (event, game-event id). Queued for the next world update, never run inside the core hook.
+    void gameEvent(uint32_t id, bool started) const;
 
     // C11: OnInstanceMapLoad (ForeverCore 0.1.41). The docs' LOAD event for the Map family (every instance of the map)
     // and the Instance family (that instance), in the map's scope, one update after the core created it. The instance

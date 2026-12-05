@@ -400,15 +400,15 @@ TEST_CASE("C11: instance LOAD queues the save payload; CHECK_ENCOUNTER answers w
     rig.router.drainHooks(flh::MapKey{30, 6});
     CHECK(rig.ok("return table.concat(log, ',')") == "map2:nil:6");
 
-    // CHECK_ENCOUNTER never runs Lua in the hook: the first ask only marks the instance, and the answer of the world
-    // update (refreshInstanceEncounter, called from the world tick) is what every later ask reads.
+    // CHECK_ENCOUNTER never runs Lua in the hook: the answer is what the world update (refreshInstanceEncounter, called
+    // from the world tick) published; an ask records the instance too, in case the load did not.
     rig.ok("log = {}");
     CHECK_FALSE(hooks.instanceEncounter(30, 5));   // nothing published yet: the core's own answer stays
     CHECK(rig.ok("return #log") == "0");           // the hook ran no handler
     rig.ok("RegisterMapEvent(30, 7, function(e, data, m) log[#log+1] = 'check' return true end)");
     CHECK_FALSE(hooks.instanceEncounter(30, 5));   // still the published value: one update of lag
     CHECK(rig.ok("return #log") == "0");
-    CHECK(flh::instanceEncounters().anyWatching());   // the ask marked the instance for the update
+    CHECK(flh::instanceEncounters().anyWatching());   // the LOAD marked the instance for the update
     CHECK(hooks.refreshInstanceEncounter(30, 5));     // the world update runs the handler
     CHECK(rig.ok("return #log") == "1");
     CHECK(hooks.instanceEncounter(30, 5));
@@ -422,6 +422,39 @@ TEST_CASE("C11: instance LOAD queues the save payload; CHECK_ENCOUNTER answers w
     rig.ok("ClearInstanceEvents(5, 7)");
     CHECK_FALSE(hooks.refreshInstanceEncounter(30, 5));
     CHECK_FALSE(hooks.instanceEncounter(30, 5));
+}
+
+TEST_CASE("C11: the CHECK_ENCOUNTER watch starts at instance LOAD, before any ask")
+{
+    SpellRig rig(kInstance);
+    flh::HookDispatch hooks([&rig](fl::EluKind, std::optional<flh::MapKey>) { return unowned(rig.e()); });
+    rig.host.instancedMaps.insert(30);
+    // A fight is already running when the instance loads: only the CHECK handler exists (no LOAD listener).
+    rig.ok("log = {}\n"
+           "RegisterInstanceEvent(5, 7, function(e, data, m) log[#log+1] = 'check' return true end)");
+    CHECK_FALSE(flh::instanceEncounters().anyWatching());
+
+    hooks.instanceLoaded(30, 5, std::nullopt);
+    // The load started the watch (no ask has come yet) and queued no LOAD notification (nobody listens to LOAD).
+    CHECK(flh::hookQueue().size() == 0);
+    std::vector<flh::MapKey> const watched = flh::instanceEncounters().watching();
+    REQUIRE(watched.size() == 1);
+    CHECK(watched.front().map == 30);
+    CHECK(watched.front().instance == 5);
+    CHECK_FALSE(hooks.instanceEncounter(30, 5));   // before the first update: the core's own answer stays
+
+    // The world update after the load evaluates the instance; the first ask that follows reads the running fight, one
+    // ask earlier than when the ask itself had to start the watch.
+    CHECK(hooks.refreshInstanceEncounter(30, 5));
+    CHECK(hooks.instanceEncounter(30, 5));
+    CHECK(rig.ok("return #log") == "1");
+
+    // An instance loaded without a CHECK listener is evaluated once and then dropped by the world update
+    // (refreshInstanceEncounters); the evaluation itself answers false.
+    hooks.instanceLoaded(30, 6, std::nullopt);
+    CHECK(flh::instanceEncounters().watching().size() == 2);
+    CHECK_FALSE(hooks.refreshInstanceEncounter(30, 6));
+    CHECK(rig.ok("return #log") == "1");
 }
 
 TEST_CASE("C11: CHECK_ENCOUNTER answers while another thread holds the Lua lock")

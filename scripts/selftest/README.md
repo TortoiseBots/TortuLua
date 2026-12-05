@@ -13,7 +13,7 @@ failure: it asks for the in-game action the row needs.
 
 ## Common setup
 
-1. Build the module against the pinned core (ForeverCore 0.1.40, which provides the C1-C4 hooks).
+1. Build the module against the pinned core (ForeverCore 0.1.41, which provides the C1-C4 hooks plus the C5 quest-abandon, C7 game-event and C8 area-trigger hooks).
 2. In `forever_lua.conf`: `ForeverLua.Enable = 1`, `ForeverLua.Mode = "eluna"`, and leave
    `ForeverLua.MapStates = 0` (the default); rows R4, R5 and R6 rely on the single world state.
 3. Use a **dedicated script folder for one row at a time**: create an empty folder, copy only that
@@ -88,7 +88,7 @@ Eluna selftest R6: PASS item gossip hello ... menu=9002
 Eluna selftest R6: PASS item gossip select ... code=r6-code ... menu_id=9002
 ```
 
-The select needs core hook C3; ForeverCore 0.1.40 provides it.
+The select needs core hook C3; ForeverCore 0.1.40 and later provide it.
 
 ## R8: bot API snapshot (`r8_bot_api.lua`)
 

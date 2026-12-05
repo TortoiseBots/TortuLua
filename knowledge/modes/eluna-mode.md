@@ -27,7 +27,7 @@ Check `docs/COVERAGE.md` for the exact per-symbol compatibility matrix.
 
 # Core Hooks vs ScriptName Binding
 
-Events lacking a core hook register and log `event <family> <NAME> needs core hook Cn` once (C1-C14). ForeverCore 0.1.41 declares C1-C4, C9/C14 (GlobalSpellScriptLoader) and C11's instance load/encounter hooks (auto-detected by CMake: detection mask 511); ForeverCore 0.1.40 has C1-C4 (mask 127); ForeverCore 0.1.39.1 has only C3/C4 (mask 28). On 0.1.40 creature `ADD`/`REMOVE`, creature `ENTER_COMBAT`/`LEAVE_COMBAT`/`DIED`/`SPAWN`, gameobject `ADD`/`REMOVE`/`USE`, global item use and player-command events fire for every entry, without wrapping or replacing any C++ AI. A creature or gameobject with a C++ `ScriptName` (a boss, `npc_guard_generic`) gets these events too; only the module's own `forever_lua` and `forever_lua_gameobject` entries are skipped, because those AIs fire the same events themselves, so nothing fires twice.
+Events lacking a core hook register and log `event <family> <NAME> needs core hook Cn` once (C1-C14). ForeverCore 0.1.41 declares C1-C4, the single C5 quest-abandon hook (`PlayerScript::OnQuestAbandon`), C7 (`WorldScript::OnGameEventStart`/`OnGameEventStop`), C8 (`PlayerScript::OnAreaTrigger`), C9/C14 (`GlobalSpellScriptLoader`) and C11's instance load/encounter hooks (`WorldScript::OnInstanceMapLoad`/`OnInstanceEncounterCheck`) — auto-detected by CMake, detection mask 4095; ForeverCore 0.1.40 has C1-C4 (mask 127); ForeverCore 0.1.39.1 only C3/C4 (mask 28). On 0.1.40 and later creature `ADD`/`REMOVE`, creature `ENTER_COMBAT`/`LEAVE_COMBAT`/`DIED`/`SPAWN`, gameobject `ADD`/`REMOVE`/`USE`, global item use and player-command events fire for every entry, without wrapping or replacing any C++ AI. A creature or gameobject with a C++ `ScriptName` (a boss, `npc_guard_generic`) gets these events too; only the module's own `forever_lua` and `forever_lua_gameobject` entries are skipped, because those AIs fire the same events themselves, so nothing fires twice.
 
 ## Spell, dummy effect and instance hooks (0.1.41)
 
@@ -78,13 +78,25 @@ C11 adds `LOAD` (2) and `CHECK_ENCOUNTER` (7) for the Map and Instance families:
 in the world update; its `instance_data` argument is the instance save payload string, or `nil` for a fresh instance.
 `CHECK_ENCOUNTER` returns `true` only when a handler returned `true`; a `false` (or no handler) keeps the core's own
 answer. The core may ask from any thread (instance entry, a spell check), so the hook itself never runs Lua: the world
-update runs the handler with the maps idle and publishes its answer per instance, and the hook reads it. The first ask of
-an instance therefore reports `false`, and later asks the answer of the last world update (one update of lag). Instance
+update runs the handler with the maps idle and publishes its answer per instance, and the hook reads it. The watch
+starts when the instance LOADs, so a fight already running when the instance loads is visible from the first ask that
+follows the next world update; an ask before that update reports `false` (one update of lag). Instance
 `INITIALIZE`/`UPDATE`/`PLAYER_ENTER` still need `InstanceScript` forwarding.
 
 Chat is not a hook-gated family: `PlayerScript::OnChat` exists in both supported cores, so player `CHAT`/`WHISPER`/`GROUP_CHAT`/`GUILD_CHAT`/`CHANNEL_CHAT` fire everywhere and a changed message is written back. The hook is void, so a returned `false` cannot block a message (the engine logs that gap once). With C1/C2 on 0.1.40, dungeon and raid maps also get the Map/Instance `CREATURE_CREATE` and `GAMEOBJECT_CREATE` events (and `RegisterInstanceEvent(instance_id, 5|6, fn)`), forwarded from the add hooks; 0.1.41 adds `LOAD` and `CHECK_ENCOUNTER` as described above, while an instance map's `INITIALIZE`/`UPDATE`/`PLAYER_ENTER` still need C11 forwarding.
 
 The remaining AI-only events (creature `RESET` (23), `TARGET_DIED`, waypoints, damage, summons; gameobject `AIUPDATE`/`SPAWN`/`QUEST_*`; item quest/expire/remove) still need the template `ScriptName = 'forever_lua'`, `'forever_lua_gameobject'` or `'forever_lua_item'`.
+
+On ForeverCore 0.1.41 the three events that needed a derived path fire from their own hooks:
+
+- **server `TRIGGER_ON_TRIGGER` (24)** fires for every trigger a player enters through `PlayerScript::OnAreaTrigger`, notify only (the hook is void, so the core always runs the trigger's own script and its default handling): `(event, player, trigger_id)`, `entered` is not exposed and leaving a trigger fires nothing (Eluna has no leave event). Separately, the module's `AreaTriggerScript` named `forever_lua_areatrigger` stays for the one thing the player hook cannot do: a trigger whose `areatrigger_scripts` row names it (e.g. `INSERT INTO areatrigger_scripts (entry, ScriptName) VALUES (1234, 'forever_lua_areatrigger');`) is left to that script, and its handler's `true` makes the core skip its default (quest credit, tavern rest, criteria). The player hook skips exactly those triggers, so one entry never fires 24 twice. The module ships no such SQL, and a row replaces the trigger's own core script, so never add one for a trigger that already has a script.
+- **server `GAME_EVENT_START` / `GAME_EVENT_STOP` (34/35)** come from `WorldScript::OnGameEventStart`/`OnGameEventStop` (world thread, after the spawns/quests/vendors were applied or removed). The hook only queues the event id; the next world update runs the handler outside the core's game-event manager. A start and a stop inside one tick both fire, in the order the core reported them.
+- **player `QUEST_ABANDON` (38)** comes from `PlayerScript::OnQuestAbandon(Player*, uint32)`, the real quest-log abandon; a reward and a quest the core removes itself do not fire it.
+
+On ForeverCore 0.1.40 (no such hooks) `QUEST_ABANDON` stays a stub (`needs core hook C5`), and the other two keep their fallback, with the limit logged once per event and the COVERAGE note "implemented (approximation)":
+
+- **server 24** is interim on the `AreaTriggerScript` `forever_lua_areatrigger` and reaches only triggers whose `areatrigger_scripts` row names it (its `true` skips the core's default).
+- **server 34/35** are polled from the core's active-event list once per world tick: a change fires up to one tick later, an event started and stopped inside one tick fires nothing, and events already running when the first handler registers do not fire `START`. The list is not read while nobody listens.
 
 Shutdown on 0.1.40: the core logs players out before `OnShutdown`, so player `LOGOUT` handlers run during shutdown, and server `SHUTDOWN` (15) sees no players.
 

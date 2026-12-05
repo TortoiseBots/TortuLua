@@ -96,6 +96,10 @@ KNOWN_EXTRA_METHODS["Bot"].update({name: "our extension (B2): the order of this 
 # Facts from the documentation/spec that the report states next to an event (kept short and sourced).
 EVENT_NOTES = {
     ("server", 6): "the spec names no driving hook (section 3: none); the engine registers it and logs nothing",
+    ("server", 24): "0.1.41: every trigger entered, notify only (OnAreaTrigger); the forever_lua_areatrigger "
+                    "ScriptName can skip the core's default",
+    ("server", 34): "0.1.41: OnGameEventStart, queued to the next world update; without the hook, polled once per tick",
+    ("server", 35): "0.1.41: OnGameEventStop, queued to the next world update; without the hook, polled once per tick",
     ("server", 17): "world (continent) maps only; dungeons and raids need C11",
     ("server", 18): "world (continent) maps only; dungeons and raids need C11",
     ("server", 21): "world (continent) maps only; dungeons and raids need C11",
@@ -115,7 +119,9 @@ EVENT_NOTES = {
     ("map", 2): "dungeon and raid maps only (C11 LOAD): a world map registration is accepted but never fires",
     ("map", 7): "dungeon and raid maps only (C11 CHECK_ENCOUNTER): a world map registration is accepted but never "
                 "fires; the hook never runs Lua on the asking thread, it answers the value the world update published "
-                "from the handler one update earlier (the first ask of an instance reports false)",
+                "from the handler one update earlier (the watch starts at instance LOAD, so a fight already running "
+                "when the instance loads is visible from the first ask after that update)",
+    ("player", 38): "0.1.41: the core's quest-log abandon only (no reward, no core removal); older cores need C5",
     ("map", 5): "dungeon and raid maps only (C11): the C1 add hook forwards it; registering it for a world map raises",
     ("map", 6): "dungeon and raid maps only (C11): the C2 add hook forwards it; registering it for a world map raises",
     ("instance", 5): "dungeon and raid maps (C11) via the C1 add hook; the argument is the instance's own map",
@@ -198,7 +204,8 @@ GLOBAL_NOTES = {
                              "(2) and CHECK_ENCOUNTER (7) from WorldScript's instance hooks (0.1.41); INITIALIZE (1), "
                              "UPDATE (3) and PLAYER_ENTER (4) still need InstanceScript forwarding. CHECK_ENCOUNTER is "
                              "published by the world update, not run in the hook (the core asks from any thread): the "
-                             "first ask of an instance reports false and later asks the answer of the last world update. "
+                             "watch starts at LOAD and every ask reports the last world update's answer, so a fight "
+                             "running when the instance loads is visible from the first ask after that update. "
                              "An instance id is the core's runtime id and is reused, including by a later run of the "
                              "same dungeon, so a handler that keeps per-run state re-registers for each run and clears "
                              "it (ClearInstanceEvents) when the run ends",
@@ -485,12 +492,12 @@ def tokens(text):
     return out
 
 
-# The core hooks the pinned core has: ForeverCore 0.1.41 declares the 0.1.40 C1-C4 set (AllCreatureScript with the
-# add/remove pair and the combat notifications, AllGameObjectScript with add/remove and use, the PlayerScript gossip,
-# item-use and command hooks) plus GlobalSpellScriptLoader (C9/C14) and WorldScript's instance hooks (C11). C5-C8, C10
-# and C13 exist nowhere.
+# The core hooks the pinned core has: ForeverCore 0.1.41 declares C1-C4 (the 0.1.40 set), the single C5 quest-abandon hook
+# (PlayerScript::OnQuestAbandon), C7 (WorldScript::OnGameEventStart/Stop), C8 (PlayerScript::OnAreaTrigger),
+# GlobalSpellScriptLoader (C9/C14) and WorldScript's instance hooks (C11). The other C5-C14 hooks exist nowhere.
 PINNED_CORE_HOOKS = frozenset({"AllCreature", "AllGameObject", "GossipSelect", "ItemUse", "PlayerCommand",
-                               "CreatureEvents", "GameObjectUse", "SpellScripts", "InstanceHooks"})
+                               "CreatureEvents", "GameObjectUse", "QuestAbandon", "GameEvents", "AreaTrigger",
+                               "SpellScripts", "InstanceHooks"})
 
 
 # Events of the 0.1.41 hook families: implemented at build time, with the version requirement in their note.
@@ -740,7 +747,8 @@ def eval_segment(items, i, ev):
 
 
 class EventNotes:
-    """The per-event notes of the engine: hookGapFor and classicStubFor of src/engine/elu/EluCommon.cpp."""
+    """The per-event notes of the engine: hookGapFor, approximationNoteFor and classicStubFor of
+    src/engine/elu/EluCommon.cpp."""
 
     def __init__(self, fns):
         body = fns.get("hookGapFor")
@@ -762,6 +770,10 @@ class EventNotes:
         if self.classic_body is None:
             raise ParseError("classicStubFor() not found in EluCommon.cpp")
         self.classic_items, _ = parse_items(tokens(self.classic_body + "}"), 0)
+        approx_body = fns.get("approximationNoteFor")
+        if approx_body is None:
+            raise ParseError("approximationNoteFor() not found in EluCommon.cpp")
+        self.approx_items, _ = parse_items(tokens(approx_body + "}"), 0)
         notes = fns.get("noteEventGaps")
         if notes is None:
             raise ParseError("noteEventGaps() not found in EluCommon.cpp")
@@ -800,6 +812,12 @@ class EventNotes:
     def classic(self, kind, event):
         ev = NoteEval(self.conds, kind, event)
         value, _ = eval_segment(self.classic_items, 0, ev)
+        return value if isinstance(value, str) else None
+
+    def approximation(self, kind, event):
+        """The note of an event the engine fires without a core hook ("interim: ..." or "approximation: ...")."""
+        ev = NoteEval(self.conds, kind, event)
+        value, _ = eval_segment(self.approx_items, 0, ev)
         return value if isinstance(value, str) else None
 
 
@@ -999,6 +1017,12 @@ class Coverage:
         if classic:
             return {"status": "stub", "name": name,
                     "note": f"stub: not available ({classic})", "requires": None}
+        approx = notes.approximation(kind, event_id)
+        if approx:
+            # "interim:" is a ScriptName binding that works today; "approximation:" is derived (a poll or a status
+            # pair). Both count as implemented; the note carries the limit.
+            return {"status": "implemented" if approx.startswith("interim:") else "approximation",
+                    "name": name, "note": approx, "requires": None}
         if gap and not conditional:
             return {"status": "stub", "name": name,
                     "note": f"stub: needs core hook {gap}", "requires": gap}
@@ -1125,16 +1149,22 @@ class Coverage:
             "the maintainers' API specification, sections 2-4 and 7). Regenerate with `tools/coverage/gen_coverage.py --write`; "
             "`tools/coverage/gen_coverage.py --check` fails when the engine registers a name this file does not list.",
             "",
-            "Status is computed for the pinned core **with** the C1-C4 core hooks and the 0.1.41 hooks (ForeverCore "
-            "0.1.41, detection mask 511): those events fire globally, without the ScriptName interim path, and the "
-            "spell/aura events, the dummy effect events and instance LOAD/CHECK_ENCOUNTER compile out on 0.1.39 and "
-            "0.1.40 (their note says so). An event whose notification still needs a hook the core lacks registers and "
-            "logs `needs core hook Cn` once; `Requires` names that hook. C5-C8, C10 and C13 have no core hook on this "
-            "pin, with one exception: C11's CREATURE_CREATE and GAMEOBJECT_CREATE on dungeon and raid maps are "
-            "forwarded from the C1/C2 add hooks.",
+            "Status is computed for the pinned core **with** the C1-C4 core hooks plus the 0.1.41 hooks C5 (quest "
+            "abandon), C7 (game events), C8 (area trigger), C9/C14 (the spell loader) and C11 (instance LOAD and "
+            "CHECK_ENCOUNTER) — ForeverCore 0.1.41, detection mask 4095: those events fire globally, without the "
+            "ScriptName interim path, while the spell/aura events, the dummy effect events and instance LOAD/"
+            "CHECK_ENCOUNTER compile out on 0.1.39 and 0.1.40 (their note says so). An event whose notification still "
+            "needs a hook the core lacks registers and logs `needs core hook Cn` once; `Requires` names that hook. C10 "
+            "and C13 have no core hook on this pin, with one exception: C11's CREATURE_CREATE and GAMEOBJECT_CREATE on "
+            "dungeon and raid maps are forwarded from the C1/C2 add hooks. On an older core (0.1.40: mask 127) the three "
+            "approximation events keep their documented fallback: server 24 the forever_lua_areatrigger ScriptName, "
+            "34/35 the once-per-tick poll, and player 38 becomes a `needs core hook C5` stub.",
             "",
-            "Status legend: **implemented** = registered and works; **stub** = the call or the registration raises the "
-            "documented error (`not available on Classic 1.60`, `not available on this core`, `needs core hook Cn`); "
+            "Status legend: **implemented** = registered and works; **implemented (approximation)** = registered and "
+            "fires through a derived path, with the limits named in the Note (an area trigger ScriptName, a once-per-tick "
+            "poll of the game-event list; both only on a core without the 0.1.41 hook); **stub** = the call or the "
+            "registration raises the documented error (`not available on Classic 1.60`, `not available on this core`, "
+            "`needs core hook Cn`); "
             "**missing** = documented and not in the engine; **extra** = in the engine and not in the documented API "
             "(our extensions, the Lua sandbox).",
             "",
@@ -1201,9 +1231,10 @@ class Coverage:
                 "the section 7 stubs of `addStubMethod` and the core stubs of `addCoreStubMethod`; inheritance from the "
                 "`createClass` calls.",
                 "* Events: the `SpecRow` tables of `EluAlias.cpp`, joined to the families by `eluEventSpec`; the hook "
-                "note comes from `hookGapFor` and the Classic-era note from `classicStubFor` (`EluCommon.cpp`), "
-                "evaluated for the pinned core (ForeverCore 0.1.41: C1-C4, C9, C11 LOAD/CHECK and C14 present, C5-C8, C10 and the rest of C11/C13 "
-                "events forwarded from C1/C2).",
+                "note comes from `hookGapFor`, the derived-path note from `approximationNoteFor` and the Classic-era "
+                "note from `classicStubFor` (`EluCommon.cpp`), evaluated for the pinned core (ForeverCore 0.1.41: C1-C4, "
+                "the C5 quest-abandon hook, C7 game events, C8 area trigger, C9/C14 and the C11 instance LOAD/CHECK "
+                "present; C10 and the rest of C11/C13 absent except the C11 create events forwarded from C1/C2).",
                 "* Stub detection: the registered C++ function (or the single function it only forwards to) raises "
                 "`not available on Classic 1.60`, `needs core hook Cn` or `not available on this server`; a name "
                 "registered with `addCoreStubMethod` or raising `not available on this core` is a core stub.", ""]
@@ -1211,8 +1242,8 @@ class Coverage:
 
 
 def cell_status(status):
-    return {"implemented": "implemented", "stub": "**stub**", "missing": "**missing**",
-            "extra": "extra"}.get(status, status)
+    return {"implemented": "implemented", "approximation": "implemented (approximation)", "stub": "**stub**",
+            "missing": "**missing**", "extra": "extra"}.get(status, status)
 
 
 def surface(js):

@@ -914,6 +914,16 @@ void Engine::adoptState(Engine& o)
     std::swap(_nextPacketId, o._nextPacketId);
     _queue.clear();     // queued events belonged to the old handlers: dropped, the drop counter stays
     _pending.reset();
+    // C7: the adopted handlers are a new listener set. The next poll records the running events as their baseline
+    // instead of firing START for everything that was already active before the reload; a queued native notification
+    // belonged to the old handlers and is dropped.
+    _gameEvents.clear();
+    _gameEventBaseline = false;
+    {
+        std::lock_guard<std::mutex> lock(_gameEventQueueMutex);
+        _gameEventQueue.clear();
+        _gameEventDropped = 0;
+    }
     for (auto const& e : _db)
         _host.cancelSelect(e.first);   // their callbacks lived in the state that is going away
     _db.clear();
@@ -1544,6 +1554,8 @@ bool Engine::removeEluHandler(uint64_t id)
     if (it == _eluHandlers.end())
         return false;
     EluHandler const& h = it->second;
+    EluKind const kind = h.kind;
+    uint32_t const event = h.event;
     std::string const key = h.unique ? uniqueKeyText(h.kind, *h.unique, h.event) : entryKey(h.kind, h.entry, h.event);
     auto bucket = _eluByEvent.find(key);
     if (bucket != _eluByEvent.end())
@@ -1557,6 +1569,14 @@ bool Engine::removeEluHandler(uint64_t id)
         luaL_unref(_L, LUA_REGISTRYINDEX, h.ref);
     _eluHandlers.erase(it);
     rebuildListenIndex();
+    // C7: the polled game events lose their baseline with the last GAME_EVENT_START/STOP handler. The next listener
+    // records the list that is running then as its baseline instead of firing START for every event already active.
+    if (kind == EluKind::Server && (event == 34 || event == 35) &&
+        !listeningEluna(EluKind::Server, 0, 34) && !listeningEluna(EluKind::Server, 0, 35))
+    {
+        _gameEvents.clear();
+        _gameEventBaseline = false;
+    }
     return true;
 }
 
@@ -1882,6 +1902,68 @@ EventResult Engine::emitElunaMutable(EluKind kind, uint32_t entry, uint32_t even
     std::vector<uint64_t> ids = it->second;
     runEluHandlers(event, args, out, ids, &args);
     return out;
+}
+
+size_t Engine::pollGameEvents(std::vector<uint32_t> const& active)
+{
+    // A Lua handler on a map thread may ClearServerEvents while the world thread polls: the baseline and the dispatch
+    // share the state's Lua lock, as every handler mutation does.
+    std::unique_lock<std::recursive_mutex> lock;
+    if (_cfg.mode == EngineMode::Eluna)
+        lock = std::unique_lock<std::recursive_mutex>(_luaMutex);
+    std::set<uint32_t> next(active.begin(), active.end());
+    if (!_gameEventBaseline)
+    {
+        // First poll (or the first after the last 34/35 handler went away): the events already running are the
+        // baseline, and firing START for them would be a burst of history a handler never asked for.
+        _gameEventBaseline = true;
+        _gameEvents = std::move(next);
+        return 0;
+    }
+    std::vector<std::pair<uint32_t, bool>> changes;   // (event id, true = started, false = stopped)
+    for (uint32_t id : next)
+        if (_gameEvents.find(id) == _gameEvents.end())
+            changes.emplace_back(id, true);
+    for (uint32_t id : _gameEvents)
+        if (next.find(id) == next.end())
+            changes.emplace_back(id, false);
+    std::sort(changes.begin(), changes.end());   // ascending id; one entry per id (the sets are disjoint)
+    _gameEvents = std::move(next);
+    for (auto const& c : changes)
+        emitEluna(EluKind::Server, 0, c.second ? 34 : 35, {EventValue(static_cast<int64_t>(c.first))});
+    return changes.size();
+}
+
+void Engine::queueGameEvent(uint32_t id, bool started)
+{
+    // The core hook may run inside the game-event manager's own update: no Lua, no host call under this lock. The next
+    // world update drains whatever arrived, in the order the core reported it.
+    std::lock_guard<std::mutex> lock(_gameEventQueueMutex);
+    if (_gameEventQueue.size() >= kMaxQueuedGameEvents)
+    {
+        ++_gameEventDropped;
+        return;
+    }
+    _gameEventQueue.emplace_back(id, started);
+}
+
+size_t Engine::drainGameEvents()
+{
+    std::deque<std::pair<uint32_t, bool>> pending;
+    uint64_t dropped = 0;
+    {
+        std::lock_guard<std::mutex> lock(_gameEventQueueMutex);
+        pending.swap(_gameEventQueue);
+        dropped = _gameEventDropped;
+        _gameEventDropped = 0;
+    }
+    if (dropped && _cfg.mode == EngineMode::Eluna)
+        _host.log(LogLevel::Warn, "ForeverLua: " + std::to_string(dropped) +
+                                      " game-event notifications were dropped: the world update did not run "
+                                      "while the hooks queued them");
+    for (auto const& [id, started] : pending)
+        emitEluna(EluKind::Server, 0, started ? 34 : 35, {EventValue(static_cast<int64_t>(id))});
+    return pending.size();
 }
 
 bool Engine::post(QueuedEvent&& event)

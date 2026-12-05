@@ -2,9 +2,9 @@
 
 What an Eluna-style script can call in TortuLua, and every documented Eluna name it cannot. The engine side is read from the registration code itself (`src/engine/elu/*.cpp`, `src/engine/EluAlias.cpp`), the documented side from `docs/coverage/eluna-documented-api.json` (Eluna's published documentation plus the maintainers' API specification, sections 2-4 and 7). Regenerate with `tools/coverage/gen_coverage.py --write`; `tools/coverage/gen_coverage.py --check` fails when the engine registers a name this file does not list.
 
-Status is computed for the pinned core **with** the C1-C4 core hooks and the 0.1.41 hooks (ForeverCore 0.1.41, detection mask 511): those events fire globally, without the ScriptName interim path, and the spell/aura events, the dummy effect events and instance LOAD/CHECK_ENCOUNTER compile out on 0.1.39 and 0.1.40 (their note says so). An event whose notification still needs a hook the core lacks registers and logs `needs core hook Cn` once; `Requires` names that hook. C5-C8, C10 and C13 have no core hook on this pin, with one exception: C11's CREATURE_CREATE and GAMEOBJECT_CREATE on dungeon and raid maps are forwarded from the C1/C2 add hooks.
+Status is computed for the pinned core **with** the C1-C4 core hooks plus the 0.1.41 hooks C5 (quest abandon), C7 (game events), C8 (area trigger), C9/C14 (the spell loader) and C11 (instance LOAD and CHECK_ENCOUNTER) — ForeverCore 0.1.41, detection mask 4095: those events fire globally, without the ScriptName interim path, while the spell/aura events, the dummy effect events and instance LOAD/CHECK_ENCOUNTER compile out on 0.1.39 and 0.1.40 (their note says so). An event whose notification still needs a hook the core lacks registers and logs `needs core hook Cn` once; `Requires` names that hook. C10 and C13 have no core hook on this pin, with one exception: C11's CREATURE_CREATE and GAMEOBJECT_CREATE on dungeon and raid maps are forwarded from the C1/C2 add hooks. On an older core (0.1.40: mask 127) the three approximation events keep their documented fallback: server 24 the forever_lua_areatrigger ScriptName, 34/35 the once-per-tick poll, and player 38 becomes a `needs core hook C5` stub.
 
-Status legend: **implemented** = registered and works; **stub** = the call or the registration raises the documented error (`not available on Classic 1.60`, `not available on this core`, `needs core hook Cn`); **missing** = documented and not in the engine; **extra** = in the engine and not in the documented API (our extensions, the Lua sandbox).
+Status legend: **implemented** = registered and works; **implemented (approximation)** = registered and fires through a derived path, with the limits named in the Note (an area trigger ScriptName, a once-per-tick poll of the game-event list; both only on a core without the 0.1.41 hook); **stub** = the call or the registration raises the documented error (`not available on Classic 1.60`, `not available on this core`, `needs core hook Cn`); **missing** = documented and not in the engine; **extra** = in the engine and not in the documented API (our extensions, the Lua sandbox).
 
 ## Summary
 
@@ -32,8 +32,8 @@ Status legend: **implemented** = registered and works; **stub** = the call or th
 | AuraEffect | 23 | 23 | 0 | 0 | 100% | 100% |
 | ElunaProcInfo | 28 | 27 | 1 | 0 | 96% | 100% |
 | SpellInfo | 190 | 186 | 4 | 0 | 98% | 100% |
-| events: server | 34 | 31 | 3 | 0 | 91% | 100% |
-| events: player | 51 | 33 | 18 | 0 | 65% | 100% |
+| events: server | 34 | 34 | 0 | 0 | 100% | 100% |
+| events: player | 51 | 34 | 17 | 0 | 67% | 100% |
 | events: creature | 28 | 28 | 0 | 0 | 100% | 100% |
 | events: gameobject | 13 | 11 | 2 | 0 | 85% | 100% |
 | events: item | 8 | 5 | 3 | 0 | 62% | 100% |
@@ -48,7 +48,7 @@ Status legend: **implemented** = registered and works; **stub** = the call or th
 | events: packet | 2 | 2 | 0 | 0 | 100% | 100% |
 | events: battleground | 4 | 4 | 0 | 0 | 100% | 100% |
 | events: spell | 23 | 23 | 0 | 0 | 100% | 100% |
-| **all** | **1443** | **1335** | **108** | **0** | **93%** | **100%** |
+| **all** | **1443** | **1339** | **104** | **0** | **93%** | **100%** |
 
 `Implemented %` counts the names a script can call and get a result; `Resolvable %` also counts the documented stubs (the call exists and raises the documented error instead of `attempt to call a nil value`). A class row counts the class's own documented methods; inherited ones are counted on the class the documentation declares them on.
 
@@ -141,7 +141,7 @@ Test-mode only: 19 names in 8 toolkit tables (`Event`, `Timer`, `Cmd`, `World`, 
 | `RegisterGameObjectGossipEvent` | implemented |  |
 | `RegisterGroupEvent` | implemented |  |
 | `RegisterGuildEvent` | implemented |  |
-| `RegisterInstanceEvent` | implemented | CREATURE_CREATE (5) and GAMEOBJECT_CREATE (6) come from the C1/C2 hooks (0.1.40), LOAD (2) and CHECK_ENCOUNTER (7) from WorldScript's instance hooks (0.1.41); INITIALIZE (1), UPDATE (3) and PLAYER_ENTER (4) still need InstanceScript forwarding. CHECK_ENCOUNTER is published by the world update, not run in the hook (the core asks from any thread): the first ask of an instance reports false and later asks the answer of the last world update. An instance id is the core's runtime id and is reused, including by a later run of the same dungeon, so a handler that keeps per-run state re-registers for each run and clears it (ClearInstanceEvents) when the run ends |
+| `RegisterInstanceEvent` | implemented | CREATURE_CREATE (5) and GAMEOBJECT_CREATE (6) come from the C1/C2 hooks (0.1.40), LOAD (2) and CHECK_ENCOUNTER (7) from WorldScript's instance hooks (0.1.41); INITIALIZE (1), UPDATE (3) and PLAYER_ENTER (4) still need InstanceScript forwarding. CHECK_ENCOUNTER is published by the world update, not run in the hook (the core asks from any thread): the watch starts at LOAD and every ask reports the last world update's answer, so a fight running when the instance loads is visible from the first ask after that update. An instance id is the core's runtime id and is reused, including by a later run of the same dungeon, so a handler that keeps per-run state re-registers for each run and clears it (ClearInstanceEvents) when the run ends |
 | `RegisterItemEvent` | implemented |  |
 | `RegisterItemGossipEvent` | implemented |  |
 | `RegisterMapEvent` | implemented |  |
@@ -1445,7 +1445,7 @@ Note: reachable from a spell event handler when built against ForeverCore 0.1.41
 | 21 | MAP_PLAYER_ENTER | MAP_PLAYER_ENTER | implemented |  | world (continent) maps only; dungeons and raids need C11 |
 | 22 | MAP_PLAYER_LEAVE | MAP_PLAYER_LEAVE | implemented |  | world (continent) maps only; dungeons and raids need C11 |
 | 23 | MAP_UPDATE | MAP_UPDATE | implemented |  | world (continent) maps only; dungeons and raids need C11 |
-| 24 | TRIGGER_ON_TRIGGER | TRIGGER_ON_TRIGGER | **stub** | C8 | stub: needs core hook C8 |
+| 24 | TRIGGER_ON_TRIGGER | TRIGGER_ON_TRIGGER | implemented |  | 0.1.41: every trigger entered, notify only (OnAreaTrigger); the forever_lua_areatrigger ScriptName can skip the core's default |
 | 25 | WEATHER_CHANGE | WEATHER_CHANGE | implemented |  |  |
 | 26 | AUCTION_ADD | AUCTION_ADD | implemented |  |  |
 | 27 | AUCTION_REMOVE | AUCTION_REMOVE | implemented |  |  |
@@ -1455,8 +1455,8 @@ Note: reachable from a spell event handler when built against ForeverCore 0.1.41
 | 31 | DELETE_CREATURE | DELETE_CREATURE | implemented |  |  |
 | 32 | DELETE_GAMEOBJECT | DELETE_GAMEOBJECT | implemented |  |  |
 | 33 | LUA_STATE_OPEN | LUA_STATE_OPEN | implemented |  |  |
-| 34 | GAME_EVENT_START | GAME_EVENT_START | **stub** | C7 | stub: needs core hook C7 |
-| 35 | GAME_EVENT_STOP | GAME_EVENT_STOP | **stub** | C7 | stub: needs core hook C7 |
+| 34 | GAME_EVENT_START | GAME_EVENT_START | implemented |  | 0.1.41: OnGameEventStart, queued to the next world update; without the hook, polled once per tick |
+| 35 | GAME_EVENT_STOP | GAME_EVENT_STOP | implemented |  | 0.1.41: OnGameEventStop, queued to the next world update; without the hook, polled once per tick |
 ### Events: player
 
 | id | Documented name | Registered name | Status | Requires | Note |
@@ -1498,7 +1498,7 @@ Note: reachable from a spell event handler when built against ForeverCore 0.1.41
 | 35 | REPOP | REPOP | implemented |  |  |
 | 36 | RESURRECT | RESURRECT | **stub** | C5 | stub: needs core hook C5 |
 | 37 | LOOT_MONEY | LOOT_MONEY | **stub** | C5 | stub: needs core hook C5 |
-| 38 | QUEST_ABANDON | QUEST_ABANDON | **stub** | C5 | stub: needs core hook C5 |
+| 38 | QUEST_ABANDON | QUEST_ABANDON | implemented |  | 0.1.41: the core's quest-log abandon only (no reward, no core removal); older cores need C5 |
 | 39 | LEARN_TALENTS | LEARN_TALENTS | **stub** | C5 | stub: needs core hook C5 |
 | 40 | ENVIRONMENTAL_DEATH | ENVIRONMENTAL_DEATH | **stub** | C5 | stub: needs core hook C5 |
 | 41 | TRADE_ACCEPT | TRADE_ACCEPT | **stub** | C5 | stub: needs core hook C5 |
@@ -1633,7 +1633,7 @@ Note: reachable from a spell event handler when built against ForeverCore 0.1.41
 | 4 | PLAYER_ENTER | PLAYER_ENTER | implemented |  |  |
 | 5 | CREATURE_CREATE | CREATURE_CREATE | implemented |  | dungeon and raid maps only (C11): the C1 add hook forwards it; registering it for a world map raises |
 | 6 | GAMEOBJECT_CREATE | GAMEOBJECT_CREATE | implemented |  | dungeon and raid maps only (C11): the C2 add hook forwards it; registering it for a world map raises |
-| 7 | CHECK_ENCOUNTER | CHECK_ENCOUNTER | implemented |  | implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39 and 0.1.40; dungeon and raid maps only (C11 CHECK_ENCOUNTER): a world map registration is accepted but never fires; the hook never runs Lua on the asking thread, it answers the value the world update published from the handler one update earlier (the first ask of an instance reports false) |
+| 7 | CHECK_ENCOUNTER | CHECK_ENCOUNTER | implemented |  | implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39 and 0.1.40; dungeon and raid maps only (C11 CHECK_ENCOUNTER): a world map registration is accepted but never fires; the hook never runs Lua on the asking thread, it answers the value the world update published from the handler one update earlier (the watch starts at instance LOAD, so a fight already running when the instance loads is visible from the first ask after that update) |
 ### Events: instance
 
 | id | Documented name | Registered name | Status | Requires | Note |
@@ -1729,5 +1729,5 @@ The documentation pages list event names without numeric ids; the maintainers' A
 
 * Globals: `set(L, "Name", fl::safe<fn>)` in `registerGlobals`/`registerGameGlobals`, the `ForeverData` table of `registerForeverData`, and `print`/`require` of `registerCommon`.
 * Class methods: the `luaL_Reg` tables passed to `addMethods` (plus `Corpse`, `BattleGround`, the `Map` methods of `registerBattleGroundMethods`, `Aura` where the engine has it) and the section 7 stubs of `addStubMethod` and the core stubs of `addCoreStubMethod`; inheritance from the `createClass` calls.
-* Events: the `SpecRow` tables of `EluAlias.cpp`, joined to the families by `eluEventSpec`; the hook note comes from `hookGapFor` and the Classic-era note from `classicStubFor` (`EluCommon.cpp`), evaluated for the pinned core (ForeverCore 0.1.41: C1-C4, C9, C11 LOAD/CHECK and C14 present, C5-C8, C10 and the rest of C11/C13 events forwarded from C1/C2).
+* Events: the `SpecRow` tables of `EluAlias.cpp`, joined to the families by `eluEventSpec`; the hook note comes from `hookGapFor`, the derived-path note from `approximationNoteFor` and the Classic-era note from `classicStubFor` (`EluCommon.cpp`), evaluated for the pinned core (ForeverCore 0.1.41: C1-C4, the C5 quest-abandon hook, C7 game events, C8 area trigger, C9/C14 and the C11 instance LOAD/CHECK present; C10 and the rest of C11/C13 absent except the C11 create events forwarded from C1/C2).
 * Stub detection: the registered C++ function (or the single function it only forwards to) raises `not available on Classic 1.60`, `needs core hook Cn` or `not available on this server`; a name registered with `addCoreStubMethod` or raising `not available on this core` is a core stub.
