@@ -77,11 +77,12 @@ int instanceEventOnly(lua_State* L, char const* what, uint32_t event)
 // running fight). Refuse it instead of guessing what "one shot" means for a query.
 uint32_t registrationShots(lua_State* L, char const* what, uint32_t event)
 {
-    uint32_t const shots = static_cast<uint32_t>(optUInt(L, 4, 0));
-    if (event == 7 && shots != 0)
+    // Check the value before narrowing it: 2^32 would truncate to 0, i.e. "unlimited", and skip the refusal below.
+    uint64_t const raw = optUInt(L, 4, 0);
+    if (event == 7 && raw != 0)
         luaL_error(L, "%s: CHECK_ENCOUNTER (7) has no shot count: the world update evaluates the handler every tick "
                       "while the instance is up", what);
-    return shots;
+    return static_cast<uint32_t>(raw);
 }
 int pRegisterMap(lua_State* L)
 {

@@ -107,10 +107,13 @@ public:
     // longer resolves (false for REMOVE-type events, which are about a gone object).
     // A full queue is never silent: the drop is counted per map and logged (the first at once, then once per 10 s, the rest
     // flushed at the drain). `followPlayer`: see DeferredEvent. `extra`: further events of the same core callback, run after
-    // this one under its single liveness check (C11's Map/Instance create plus the object ADD).
+    // this one under its single liveness check (C11's Map/Instance create plus the object ADD). `behindCreation` false
+    // skips the waiting creation queue: the instance LOAD is a map-lifecycle event whose handlers must exist at the next
+    // world update, not at the first player enter (a C11 CHECK_ENCOUNTER handler registered by it).
     void queueHook(bool creating, MapKey key, uint64_t nowMs, fl::EluKind kind, uint32_t entry, uint32_t event,
                    std::vector<fl::EventValue> args, std::optional<fl::HandleData> subject, bool needsObject,
-                   bool followPlayer = false, std::vector<DeferredEvent> extra = {}) const;
+                   bool followPlayer = false, std::vector<DeferredEvent> extra = {},
+                   bool behindCreation = true) const;
     // MAP_PLAYER_ENTER (map event 4, instance event 4, server event 21): queued with the player as subject, run at the
     // drain with the player resolved by GUID (see queueHook). Only the families somebody listens to are queued.
     void queuePlayerEnter(bool creating, MapKey key, uint64_t nowMs, bool instanced, fl::HandleData player,

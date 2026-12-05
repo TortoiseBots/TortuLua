@@ -418,11 +418,13 @@ void HookDispatch::instanceLoaded(uint32_t mapId, uint32_t instanceId, std::opti
     if (parts.empty())
         return;
     // The hook runs on the world thread that created the map, inside MapManager::CreateMap: queue it, never run Lua
-    // there. The world update (a map without a state of its own: every dungeon and raid) drains it.
+    // there. The world update (a map without a state of its own: every dungeon and raid) drains it; it never waits
+    // behind the map's creation queue, whose replay can be postponed to the first player enter (a rejected entry would
+    // hold back a CHECK_ENCOUNTER handler the LOAD registers).
     DeferredEvent main = std::move(parts.front());
     parts.erase(parts.begin());
     _router.queueHook(false, key, steadyNowMs(), main.kind, main.entry, main.event, std::move(main.args), std::nullopt,
-                      false, false, std::move(parts));
+                      false, false, std::move(parts), false);
 }
 
 bool HookDispatch::instanceEncounter(uint32_t mapId, uint32_t instanceId) const

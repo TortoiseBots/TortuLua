@@ -471,6 +471,25 @@ TEST_CASE("C11: the CHECK_ENCOUNTER watch starts at instance LOAD and outlives a
     REQUIRE_FALSE(refused.ok);
     CHECK(refused.error.find("CHECK_ENCOUNTER (7) has no shot count") != std::string::npos);
     CHECK(rig.run("RegisterMapEvent(30, 7, function() return true end, 1)").ok == false);
+    // 2^32 narrows to zero: the refusal checks the value before narrowing, or it would install an unlimited handler.
+    CHECK(rig.run("RegisterInstanceEvent(5, 7, function() return true end, 4294967296)").ok == false);
+
+    // A LOAD that arrives while the map's creation queue waits for its replay (a creature hook opened one during
+    // CreateMap) goes to the hook queue, not behind that queue: the next world update runs it, not the first player
+    // enter (which a rejected entry would postpone).
+    rig.ok("RegisterInstanceEvent(9, 2, function(e, data, m) log[#log+1] = 'load9' end)");
+    flh::DeferredEvent creation;
+    creation.kind = fl::EluKind::Creature;
+    creation.entry = 77;
+    creation.event = 23;
+    REQUIRE(flh::creationQueue().deferCreation(flh::MapKey{30, 9}, creation, 1));
+    hooks.instanceLoaded(30, 9, std::nullopt);
+    CHECK(flh::creationQueue().pending(flh::MapKey{30, 9}));
+    CHECK(flh::creationQueue().size() == 1);   // the LOAD did not join the creation queue
+    CHECK(flh::hookQueue().size() == 1);
+    CHECK(rig.router.drainHooks(flh::MapKey{30, 9}) == 1);
+    CHECK(rig.ok("return log[#log]") == "load9");
+    flh::creationQueue().drop(flh::MapKey{30, 9});
 }
 
 TEST_CASE("C11: CHECK_ENCOUNTER answers while another thread holds the Lua lock")

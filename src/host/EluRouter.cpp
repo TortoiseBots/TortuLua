@@ -492,7 +492,7 @@ size_t EluRouter::replayCreation(MapKey key) const
 
 void EluRouter::queueHook(bool creating, MapKey key, uint64_t nowMs, EluKind kind, uint32_t entry, uint32_t event,
                           std::vector<EventValue> args, std::optional<fl::HandleData> subject, bool needsObject,
-                          bool followPlayer, std::vector<DeferredEvent> extra) const
+                          bool followPlayer, std::vector<DeferredEvent> extra, bool behindCreation) const
 {
     DeferredEvent ev = deferred(kind, entry, event, std::move(args), std::move(subject));
     ev.needsObject = needsObject;
@@ -511,9 +511,10 @@ void EluRouter::queueHook(bool creating, MapKey key, uint64_t nowMs, EluKind kin
     else
     {
         // Behind the creation queue while it waits for its replay (the order is kept), otherwise in the hook queue
-        // (which counts its own drop).
+        // (which counts its own drop). A lifecycle event that must not wait for the first player enter (the instance
+        // LOAD) says so and goes straight to the hook queue.
         bool dropped = false;
-        if (creationQueue().pending(key) && creationQueue().appendLive(key, ev, &dropped))
+        if (behindCreation && creationQueue().pending(key) && creationQueue().appendLive(key, ev, &dropped))
         {
             if (dropped)
                 hookQueue().noteDrop(key);
