@@ -43,14 +43,17 @@ int pRegisterGuild(lua_State* L) { return addHandlerAt(L, EluKind::Guild, 0, arg
 // The core's InstanceMapScript is bound to the database (instance_template.script), so no module script is ever called for
 // a dungeon or raid map: its map events cannot fire. A registration that could never run is an error, never a quiet no-op.
 // C11 on ForeverCore 0.1.40: the C1/C2 add-world hooks forward an instance map's CREATURE_CREATE (5) and
-// GAMEOBJECT_CREATE (6) events, so those two registrations work for a dungeon or raid map. The other map events (LOAD,
-// CHECK_ENCOUNTER, and the instance maps' own INITIALIZE/UPDATE/PLAYER_ENTER) still need InstanceScript forwarding.
-bool c11CreateEvent(lua_State* L, uint32_t event)
+// GAMEOBJECT_CREATE (6) events. ForeverCore 0.1.41 adds LOAD (2) and CHECK_ENCOUNTER (7) through WorldScript's
+// OnInstanceMapLoad/OnInstanceEncounterCheck. The instance maps' own INITIALIZE/UPDATE/PLAYER_ENTER still need
+// InstanceScript forwarding.
+bool instanceEventAvailable(lua_State* L, uint32_t event)
 {
     if (event == 5)
         return fl::hasCoreHook(eng(L).config(), fl::CoreHook::AllCreature);
     if (event == 6)
         return fl::hasCoreHook(eng(L).config(), fl::CoreHook::AllGameObject);
+    if (event == 2 || event == 7)
+        return fl::hasCoreHook(eng(L).config(), fl::CoreHook::InstanceHooks);
     return false;
 }
 int instanceHookGap(lua_State* L, char const* what)
@@ -60,30 +63,49 @@ int instanceHookGap(lua_State* L, char const* what)
 }
 // C11 creates are an instance-map notification: on a world (continent) map there is no instance create to forward, and a
 // registration that could never run is an error, never a quiet no-op.
-int instanceCreateOnly(lua_State* L, char const* what)
+int instanceEventOnly(lua_State* L, char const* what, uint32_t event)
 {
-    return luaL_error(L, "%s: CREATURE_CREATE (5) and GAMEOBJECT_CREATE (6) fire only for dungeon and raid maps "
-                         "(core hook C11)", what);
+    char const* which = event == 5   ? "CREATURE_CREATE (5)"
+                        : event == 6 ? "GAMEOBJECT_CREATE (6)"
+                        : event == 2 ? "LOAD (2)"
+                                     : "CHECK_ENCOUNTER (7)";
+    return luaL_error(L, "%s: %s fires only for dungeon and raid maps (core hook C11)", what, which);
+}
+// The optional 4th argument (`shots`, our extension of the docs' Register* signature). CHECK_ENCOUNTER is a query, not a
+// notification: the world update evaluates it every tick for as long as the instance is up, so a shot count would be
+// spent by evaluations the core never asked for and the first real ask could find no handler (and report false for a
+// running fight). Refuse it instead of guessing what "one shot" means for a query.
+uint32_t registrationShots(lua_State* L, char const* what, uint32_t event)
+{
+    // Check the value before narrowing it: 2^32 would truncate to 0, i.e. "unlimited", and skip the refusal below.
+    uint64_t const raw = optUInt(L, 4, 0);
+    if (event == 7 && raw != 0)
+        luaL_error(L, "%s: CHECK_ENCOUNTER (7) has no shot count: the world update evaluates the handler every tick "
+                      "while the instance is up", what);
+    return static_cast<uint32_t>(raw);
 }
 int pRegisterMap(lua_State* L)
 {
     uint32_t mapId = argUInt(L, 1, "map_id");
     uint32_t event = argUInt(L, 2, "event");
     bool const instanced = host(L).mapIsInstanced(mapId);
-    if ((event == 5 || event == 6) && !instanced)
-        return instanceCreateOnly(L, "RegisterMapEvent on a world map");
-    if (instanced && !c11CreateEvent(L, event))
+    if (!instanced && (event == 5 || event == 6))
+        return instanceEventOnly(L, "RegisterMapEvent on a world map", event);
+    if (!instanced && (event == 2 || event == 7))
+        eng(L).host().log(fl::LogLevel::Warn, "ForeverLua: RegisterMapEvent on a world map: LOAD (2) and CHECK_ENCOUNTER "
+                                                   "(7) fire only for dungeon and raid maps (core hook C11)");
+    if (instanced && !instanceEventAvailable(L, event))
         return instanceHookGap(L, "RegisterMapEvent on a dungeon or raid map");
-    addHandlerAt(L, EluKind::Map, mapId, event, 3, static_cast<uint32_t>(optUInt(L, 4, 0)));
+    addHandlerAt(L, EluKind::Map, mapId, event, 3, registrationShots(L, "RegisterMapEvent", event));
     return 0;   // the docs say RegisterMapEvent returns nothing
 }
 int pRegisterInstance(lua_State* L)
 {
     uint32_t instanceId = argUInt(L, 1, "instance_id");
     uint32_t event = argUInt(L, 2, "event");
-    if (!c11CreateEvent(L, event))
+    if (!instanceEventAvailable(L, event))
         return instanceHookGap(L, "RegisterInstanceEvent");
-    addHandlerAt(L, EluKind::Instance, instanceId, event, 3, static_cast<uint32_t>(optUInt(L, 4, 0)));
+    addHandlerAt(L, EluKind::Instance, instanceId, event, 3, registrationShots(L, "RegisterInstanceEvent", event));
     lua_pop(L, 1);   // the docs say RegisterInstanceEvent returns nothing
     return 0;
 }

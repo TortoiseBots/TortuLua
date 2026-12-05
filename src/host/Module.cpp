@@ -2,6 +2,7 @@
 
 #include "engine/Text.h"
 #include "Commands.h"
+#include "CoreHooks.h"
 #include "CreationQueue.h"
 #include "EluRouter.h"
 #include "HookQueue.h"
@@ -217,6 +218,44 @@ bool awaitingFirstUpdate(uint32_t mapId, uint32_t instanceId)
 bool mapOwnsState(uint32_t mapId, uint32_t instanceId)
 {
     return g_states && g_states->ownsMapState(static_cast<int32_t>(mapId), instanceId);
+}
+
+size_t drainWorldHooks()
+{
+    // Maps idle, no map thread running: the same predicate the server script's own drain uses (a map with a state of its
+    // own drains on its thread). Safe to call twice in one tick: the second call finds the queue empty.
+    if (!hookQueue().anyPending())
+        return 0;
+    static EluRouter const router(&eventEngine);
+    return router.drainWorldHooks([](MapKey k) { return mapOwnsState(k.map, k.instance); });
+}
+
+size_t refreshInstanceEncounters()
+{
+    // The world update after setMapsIdle(true): no map thread runs, so a CHECK handler here may resolve objects of any
+    // map (the access rules allow it) and every change it asks for is queued as usual. No MapScope is opened: the
+    // instance's own map thread is not this thread, and the handlers must not be told that it is.
+    static HookDispatch const dispatch(&eventEngine);
+    size_t kept = 0;
+    for (MapKey const& key : instanceEncounters().watching())
+    {
+        Map* const map = sMapMgr ? sMapMgr->FindMap(key.map, key.instance) : nullptr;
+        if (!map)
+        {
+            instanceEncounters().drop(key);   // the instance is gone (and its id may be reused): stop watching
+            continue;
+        }
+        if (!dispatch.refreshInstanceEncounter(key.map, key.instance))
+        {
+            // Nobody listens to CHECK_ENCOUNTER right now (a LOAD handler may have registered one later, or a script
+            // reload removed it): publish false and keep watching, or a later registration would only be seen after
+            // the ask that restarts the watch, one update too late.
+            instanceEncounters().publish(key, false);
+            continue;
+        }
+        ++kept;
+    }
+    return kept;
 }
 
 size_t drainMapHooks(uint32_t mapId, uint32_t instanceId)

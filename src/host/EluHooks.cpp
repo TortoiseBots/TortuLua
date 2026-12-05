@@ -1152,6 +1152,28 @@ public:
     void OnGameEventStart(uint16 eventId) override { hooks().gameEvent(eventId, true); }
     void OnGameEventStop(uint16 eventId) override { hooks().gameEvent(eventId, false); }
 #endif
+#if FL_CORE_HOOK_INSTANCE_HOOKS
+    // C11 (ForeverCore 0.1.41): an instance map is loaded without a database-bound InstanceMapScript. The core calls
+    // this once, after the instance data was created or loaded, with the registry lock released; the LOAD event and its
+    // save payload are queued for the world update (no Lua runs in the hook).
+    void OnInstanceMapLoad(InstanceMap* map, char const* saveData) override
+    {
+        if (!map)
+            return;
+        std::optional<std::string> data;
+        if (saveData)
+            data = std::string(saveData);
+        hooks().instanceLoaded(map->GetId(), map->GetInstanceId(), data);
+    }
+    // The core asks whether an encounter is running; true = yes. The answer ORs with the instance script's own state, so
+    // a false (no handler, or no handler said true) keeps the core's behaviour exactly. The core may ask from any thread
+    // (instance entry, a spell check), so this only reads the answer the world update published; no Lua runs here and no
+    // MapScope claims the asking thread owns the map.
+    bool OnInstanceEncounterCheck(InstanceMap* map) override
+    {
+        return map && hooks().instanceEncounter(map->GetId(), map->GetInstanceId());
+    }
+#endif
 };
 
 class forever_lua_server_socket_elu : public ServerScript
@@ -1264,6 +1286,7 @@ public:
 void AddSC_forever_lua_social();
 void AddSC_forever_lua_maps();
 void AddSC_forever_lua_battlegrounds();
+void AddSC_forever_lua_spell_scripts();
 
 void AddSC_forever_lua_eluna()
 {
@@ -1286,4 +1309,5 @@ void AddSC_forever_lua_eluna()
     AddSC_forever_lua_social();   // E2: GroupScript and GuildScript
     AddSC_forever_lua_maps();          // E2: one WorldMapScript/InstanceMapScript per map
     AddSC_forever_lua_battlegrounds(); // E5: one BattlegroundMapScript per battleground/arena map (C12 not needed)
+    AddSC_forever_lua_spell_scripts(); // C9/C14: the global spell loader (compiled out before 0.1.41)
 }

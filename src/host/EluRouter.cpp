@@ -185,6 +185,24 @@ EventResult EluRouter::mapEvent(uint32_t mapId, uint32_t instanceId, bool instan
     return out;
 }
 
+EventResult EluRouter::mapEventNoScope(uint32_t mapId, uint32_t instanceId, uint32_t event,
+                                       std::vector<EventValue> args) const
+{
+    MapKey const key{mapId, instanceId};
+    // No MapScope: this is the world update, not the map's thread, and the handler must not see the map as its own.
+    std::shared_ptr<fl::Engine> e = engine(EluKind::Map, key);
+    if (!e)
+        return EventResult();
+    EventResult out = e->emitEluna(EluKind::Map, mapId, event, args);
+    EventResult byInstance = e->emitEluna(EluKind::Instance, instanceId, event, args);
+    out.calls += byInstance.calls;
+    out.handled = out.handled || byInstance.handled;
+    out.cancel = out.cancel || byInstance.cancel;
+    out.hasValue = out.hasValue || byInstance.hasValue;
+    out.value = out.hasValue ? out.value : byInstance.value;
+    return out;
+}
+
 EventResult EluRouter::playerGossipSelect(std::optional<MapKey> scope, uint32_t menuId, EventValue player,
                                           EventValue object, uint32_t sender, uint32_t intid,
                                           std::optional<std::string> const& code) const
@@ -263,6 +281,16 @@ EventResult EluRouter::questStatusChanged(std::optional<MapKey> scope, EventValu
 EventResult EluRouter::questAbandoned(std::optional<MapKey> scope, EventValue player, uint32_t questId) const
 {
     return fireIn(scope, EluKind::Player, 0, 38, {std::move(player), EventValue(static_cast<int64_t>(questId))});
+}
+
+EventResult EluRouter::spellEvent(uint32_t spellId, uint32_t event, std::vector<EventValue>& args,
+                                  std::optional<MapKey> scope) const
+{
+    std::optional<MapScope> guard;
+    if (scope)
+        guard.emplace(*scope);
+    std::shared_ptr<fl::Engine> e = engine(EluKind::Spell, scope);
+    return e ? e->emitElunaMutable(EluKind::Spell, spellId, event, args) : EventResult();
 }
 
 bool EluRouter::listeningMap(uint32_t mapId, uint32_t instanceId, bool instanced, uint32_t event,
@@ -464,7 +492,7 @@ size_t EluRouter::replayCreation(MapKey key) const
 
 void EluRouter::queueHook(bool creating, MapKey key, uint64_t nowMs, EluKind kind, uint32_t entry, uint32_t event,
                           std::vector<EventValue> args, std::optional<fl::HandleData> subject, bool needsObject,
-                          bool followPlayer, std::vector<DeferredEvent> extra) const
+                          bool followPlayer, std::vector<DeferredEvent> extra, bool behindCreation) const
 {
     DeferredEvent ev = deferred(kind, entry, event, std::move(args), std::move(subject));
     ev.needsObject = needsObject;
@@ -483,9 +511,10 @@ void EluRouter::queueHook(bool creating, MapKey key, uint64_t nowMs, EluKind kin
     else
     {
         // Behind the creation queue while it waits for its replay (the order is kept), otherwise in the hook queue
-        // (which counts its own drop).
+        // (which counts its own drop). A lifecycle event that must not wait for the first player enter (the instance
+        // LOAD) says so and goes straight to the hook queue.
         bool dropped = false;
-        if (creationQueue().pending(key) && creationQueue().appendLive(key, ev, &dropped))
+        if (behindCreation && creationQueue().pending(key) && creationQueue().appendLive(key, ev, &dropped))
         {
             if (dropped)
                 hookQueue().noteDrop(key);

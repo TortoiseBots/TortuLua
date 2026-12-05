@@ -186,6 +186,7 @@ HandleData const* toHandle(lua_State* L, int idx)
 
 HandleData const* toHandleAny(lua_State* L, int idx)
 {
+    idx = lua_absindex(L, idx);   // the checks below push values: a negative index would move under them
     if (HandleData const* h = toHandle(L, idx))
         return h;
     // A full userdata of exactly our size whose metatable IS the Eluna class metatable of the kind it claims. Anything

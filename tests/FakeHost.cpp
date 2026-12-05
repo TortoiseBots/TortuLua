@@ -1694,6 +1694,8 @@ bool FakeHost::spellStateCall(fl::HandleData const& self, std::string const& op,
                               std::vector<fl::EventValue> const& args, std::vector<fl::EventValue>& out)
 {
     using FakeSI = FakeSpellInfo;
+    if (self.kind == fl::ObjKind::Spell)
+        transientIds.own(self.instanceId);   // the call that resolves it owns it, as the real host records at creation
     // The SpellInfo readers of the round, as member tables: the same shape as the real host's op tables, over the fields a
     // test sets. The core's own bounds (an effect list shorter than MAX_SPELL_EFFECTS) are modelled: out of range throws
     // std::out_of_range, which fl::safe turns into a Lua error, exactly as the real host does.
@@ -1980,6 +1982,7 @@ bool FakeHost::spellStateCall(fl::HandleData const& self, std::string const& op,
     }
     if (self.kind == fl::ObjKind::Aura)
     {
+        transientIds.own(self.instanceId);
         auto it = auras.find(self.instanceId);
         if (it == auras.end())
             return false;   // "Aura no longer exists"

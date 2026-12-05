@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -28,6 +29,10 @@ namespace fl
 {
 namespace
 {
+// Lua calls in flight on this thread, across every engine. A map state's handler may run a nested event of the world
+// state on the same thread; that nested call must not end the transient handles of the dispatch it interrupted.
+thread_local int t_luaDepth = 0;
+
 constexpr int kHookStep = 1000;  // instructions between two looks at the clock
 constexpr int kHookStepBig = 100;              // ... with a large heap: one memcmp/memcpy of a big string is not free
 constexpr size_t kBigHeapBytes = 2u << 20;     // from this heap size on, the count hook runs every kHookStepBig
@@ -293,6 +298,7 @@ bool Engine::openState()
     _mem->used = 0;
     _mem->cap = _cfg.memoryCap;
     _mem->failures = 0;
+    _transientDepth = 0;
     _L = lua_newstate(limitedAlloc, _mem.get());
     if (!_L)
         return false;
@@ -371,6 +377,7 @@ void Engine::closeState()
     _replyLines.clear();
     _eluHandlers.clear();
     _eluByEvent.clear();
+    _transientDepth = 0;
     rebuildListenIndex();
     _eluTimers.clear();
     _eluTimerByTimerId.clear();
@@ -542,7 +549,9 @@ CallResult Engine::protect(std::string const& what, Budget budget, std::function
     lua_pushcfunction(_L, msgHandler);   // light C functions and light userdata allocate nothing
     lua_pushcfunction(_L, trampoline);
     lua_pushlightuserdata(_L, &ctx);
+    ++t_luaDepth;
     int status = lua_pcall(_L, 1, 0, base + 1);
+    --t_luaDepth;
 
     lua_sethook(_L, outerHook, outerMask, outerCount);
     fl_lua_match_step_limit = previousLimit;
@@ -552,7 +561,7 @@ CallResult Engine::protect(std::string const& what, Budget budget, std::function
     if (outer.active)
         _call.instr += inner.instr;   // what the inner call used counts against the outer one
     --_callDepth;
-    if (_callDepth == 0)
+    if (_callDepth == 0 && _transientDepth == 0 && t_luaDepth == 0)
         _host.endLuaCall();   // transient Spell/Aura handles die with the call that produced them
 
     r.status = status;
@@ -1439,11 +1448,38 @@ uint64_t entryHash(EluKind kind, uint32_t entry, uint32_t event)
 {
     return mix64((static_cast<uint64_t>(kind) << 56) ^ (static_cast<uint64_t>(event) << 32) ^ entry ^ 0x1111111111111111ULL);
 }
+// "Any entry of this family listens for this event": no entry in the key.
+uint64_t anyHash(EluKind kind, uint32_t event)
+{
+    return mix64((static_cast<uint64_t>(kind) << 56) ^ (static_cast<uint64_t>(event) << 32) ^ 0x2222222222222222ULL);
+}
+uint64_t entryMaskKey(EluKind kind, uint32_t entry)
+{
+    return (static_cast<uint64_t>(kind) << 32) | entry;
+}
 // The unique index ignores the high half: it may say yes for a creature that only shares the counter, never no for a
 // registered one (the emit then looks the exact key up).
 uint64_t uniqueHash(EluKind kind, uint64_t lo, uint32_t instance, uint32_t event)
 {
     return mix64(mix64((static_cast<uint64_t>(kind) << 56) ^ (static_cast<uint64_t>(event) << 32) ^ instance) ^ lo);
+}
+
+// One Lua table argument as a positional list (a target-select hook may change it in place).
+EventValue valueFromStack(lua_State* L, int idx);
+std::shared_ptr<EventList> listFromStack(lua_State* L, int idx)
+{
+    auto out = std::make_shared<EventList>();
+    if (!lua_istable(L, idx))
+        return out;
+    size_t const n = lua_rawlen(L, idx);
+    out->items.reserve(n);
+    for (size_t i = 1; i <= n; ++i)
+    {
+        lua_rawgeti(L, idx, static_cast<lua_Integer>(i));
+        out->items.push_back(valueFromStack(L, -1));
+        lua_pop(L, 1);
+    }
+    return out;
 }
 
 // One Lua value from the stack as an event value (a handle, boolean, number or string).
@@ -1477,10 +1513,17 @@ void Engine::rebuildListenIndex()
     for (auto const& e : _eluHandlers)
     {
         EluHandler const& h = e.second;
+        // anyKeys: somebody listens to (kind, event) at all, for an entry or for one unique creature (the dummy-effect
+        // arming asks this; a unique handler alone must arm its family too).
+        idx->anyKeys.insert(anyHash(h.kind, h.event));
         if (h.unique)
             idx->uniqueKeys.insert(uniqueHash(h.kind, h.unique->lo, h.unique->instance, h.event));
         else
+        {
             idx->entryKeys.insert(entryHash(h.kind, h.entry, h.event));
+            if (h.event < 32)
+                idx->entryMasks[(static_cast<uint64_t>(h.kind) << 32) | h.entry] |= 1u << h.event;
+        }
     }
     std::lock_guard<std::mutex> lock(_listenMutex);
     _listenIndex = std::move(idx);
@@ -1590,13 +1633,51 @@ bool Engine::listeningElunaUnique(EluKind kind, Guid const& guid, uint32_t insta
     return idx->uniqueKeys.count(uniqueHash(kind, guid.lo, instance, event)) != 0;
 }
 
-size_t Engine::runEluHandlers(uint32_t event, std::vector<EventValue> const& args, EventResult& out,
-                              std::vector<uint64_t> const& ids)
+uint32_t Engine::elunaEventMask(EluKind kind, uint32_t entry) const
+{
+    std::shared_ptr<ListenIndex const> idx;
+    {
+        std::lock_guard<std::mutex> lock(_listenMutex);
+        idx = _listenIndex;
+    }
+    auto it = idx->entryMasks.find(entryMaskKey(kind, entry));
+    return it == idx->entryMasks.end() ? 0 : it->second;
+}
+
+bool Engine::listeningElunaAny(EluKind kind, uint32_t event) const
+{
+    std::shared_ptr<ListenIndex const> idx;
+    {
+        std::lock_guard<std::mutex> lock(_listenMutex);
+        idx = _listenIndex;
+    }
+    return idx->anyKeys.count(anyHash(kind, event)) != 0;
+}
+
+size_t Engine::runEluHandlers(uint32_t event, std::vector<EventValue> const& argsIn, EventResult& out,
+                              std::vector<uint64_t> const& ids, std::vector<EventValue>* writeBack)
 {
     size_t calls = 0;
     std::vector<uint64_t> expired;
-    // Numeric returns, shared by the folds below.
-    auto numeric = [](EventValue const& v, int64_t* result) -> bool
+    // A positional-table argument can only be changed by the hooks that ask for the write-back (the spell target-select
+    // events); every other event passes its arguments read-only and pays no vector copy.
+    bool const copyTables = writeBack && std::any_of(argsIn.begin(), argsIn.end(), [](EventValue const& value) {
+                               return std::holds_alternative<std::shared_ptr<EventList>>(value.v);
+                           });
+    std::vector<EventValue> working;
+    std::vector<EventValue> const* args = &argsIn;
+    if (copyTables)
+    {
+        working = argsIn;
+        args = &working;
+    }
+    // The transient objects (Spell, Aura, AuraEffect, ElunaProcInfo) live for the whole dispatch, not for one handler:
+    // the second handler of the same event must resolve the same objects as the first.
+    ++_transientDepth;
+    // Numeric returns, shared by the folds below. A float is converted only when the result is representable (NaN, an
+    // infinity or an out-of-range value would be undefined); an event whose value is an integer field also requires an
+    // integral float.
+    auto numeric = [](EventValue const& v, int64_t* result, bool integerOnly) -> bool
     {
         if (auto const* i = std::get_if<int64_t>(&v.v))
         {
@@ -1605,6 +1686,10 @@ size_t Engine::runEluHandlers(uint32_t event, std::vector<EventValue> const& arg
         }
         if (auto const* d = std::get_if<double>(&v.v))
         {
+            if (!std::isfinite(*d) || *d < -9223372036854775808.0 || *d >= 9223372036854775808.0)
+                return false;
+            if (integerOnly && std::trunc(*d) != *d)
+                return false;
             *result = static_cast<int64_t>(*d);
             return true;
         }
@@ -1621,21 +1706,44 @@ size_t Engine::runEluHandlers(uint32_t event, std::vector<EventValue> const& arg
         uint32_t const handlerEvent = it->second.event;
         int const ref = it->second.ref;
         EluEventSpec const* spec = eluEventSpec(kind, handlerEvent);
+        bool const integerValue = spec && spec->integerOnly;
         std::vector<EventValue> rets;
         uint64_t const startedMs = _host.nowMs();
         CallResult r = protect("event " + std::string(eluKindName(kind)) + " #" + std::to_string(handlerEvent) +
                                    " handler #" + std::to_string(id),
                                _cfg.eventBudget, [&](lua_State* L)
         {
-            int top = lua_gettop(L);
+            int const top = lua_gettop(L);
+            // A positional-table argument is duplicated BELOW the call frame, so it survives lua_call and can be read back
+            // (the docs' "modify targets table in place"). Nothing else is read back: every other argument is a value.
+            std::vector<int> tableAt(args->size(), 0);
+            int dupCount = 0;
+            if (copyTables)
+                for (size_t j = 0; j < args->size(); ++j)
+                    if (std::holds_alternative<std::shared_ptr<EventList>>((*args)[j].v))
+                    {
+                        pushValue(L, (*args)[j]);
+                        tableAt[j] = lua_gettop(L);
+                        ++dupCount;
+                    }
             lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
             lua_pushinteger(L, static_cast<lua_Integer>(event));
-            for (auto const& a : args)
-                pushValue(L, a);
-            lua_call(L, static_cast<int>(args.size()) + 1, LUA_MULTRET);
-            int nres = lua_gettop(L) - top;
+            for (size_t j = 0; j < args->size(); ++j)
+            {
+                // A positional-table argument is the same Lua table as the copy below, so a handler's in-place change
+                // (the docs' target-select rule) is what is read back after the call.
+                if (tableAt[j] != 0)
+                    lua_pushvalue(L, tableAt[j]);
+                else
+                    pushValue(L, (*args)[j]);
+            }
+            lua_call(L, static_cast<int>(args->size()) + 1, LUA_MULTRET);
+            int const nres = lua_gettop(L) - top - dupCount;
             for (int i = 1; i <= nres; ++i)
-                rets.push_back(valueFromStack(L, top + i));
+                rets.push_back(valueFromStack(L, top + dupCount + i));
+            for (size_t j = 0; j < tableAt.size(); ++j)
+                if (tableAt[j] != 0)
+                    working[j] = EventValue(listFromStack(L, tableAt[j]));   // the table the handler changed
             lua_settop(L, top);
         });
         uint64_t const elapsedMs = _host.nowMs() - startedMs;
@@ -1654,13 +1762,13 @@ size_t Engine::runEluHandlers(uint32_t event, std::vector<EventValue> const& arg
                     out.cancel = true;
                 break;
             case EluReturn::ValueOnFirst:
-                if (!rets.empty() && numeric(rets[0], &out.value))
+                if (!rets.empty() && numeric(rets[0], &out.value, integerValue))
                     out.hasValue = true;
                 break;
             case EluReturn::StopAndValue:
                 if (isTrue)
                     out.handled = true;
-                if (rets.size() >= 2 && numeric(rets[1], &out.value))
+                if (rets.size() >= 2 && numeric(rets[1], &out.value, integerValue))
                     out.hasValue = true;
                 break;
             case EluReturn::TextOnSecond:
@@ -1672,6 +1780,10 @@ size_t Engine::runEluHandlers(uint32_t event, std::vector<EventValue> const& arg
                         out.text = *s;
                         out.hasText = true;
                     }
+                break;
+            case EluReturn::Values:
+                if (!rets.empty())
+                    out.values = rets;
                 break;
             case EluReturn::None: break;
         }
@@ -1706,8 +1818,18 @@ size_t Engine::runEluHandlers(uint32_t event, std::vector<EventValue> const& arg
     }
     for (uint64_t id : expired)
         removeEluHandler(id);
+    if (--_transientDepth == 0 && t_luaDepth == 0)
+        _host.endLuaCall();   // the dispatch is over: its Spell/Aura objects are stale from here on
+    if (copyTables)
+        *writeBack = std::move(working);
     out.calls = static_cast<uint32_t>(calls);
     return calls;
+}
+
+void Engine::endTransientCallIfIdle()
+{
+    if (_transientDepth == 0 && _callDepth == 0 && t_luaDepth == 0)
+        _host.endLuaCall();
 }
 
 EventResult Engine::emitEluna(EluKind kind, uint32_t entry, uint32_t event, std::vector<EventValue> const& args)
@@ -1717,12 +1839,18 @@ EventResult Engine::emitEluna(EluKind kind, uint32_t entry, uint32_t event, std:
     if (_cfg.mode == EngineMode::Eluna)
         lock = std::unique_lock<std::recursive_mutex>(_luaMutex);
     if (!_L)
-        return out;   // a closed state (a router may still hold it pinned): nothing runs
+    {
+        endTransientCallIfIdle();   // a closed state (a router may still hold it pinned): nothing runs
+        return out;
+    }
     auto it = _eluByEvent.find(entryKey(kind, entry, event));
     if (it == _eluByEvent.end())
+    {
+        endTransientCallIfIdle();
         return out;
+    }
     std::vector<uint64_t> ids = it->second;
-    runEluHandlers(event, args, out, ids);
+    runEluHandlers(event, args, out, ids, nullptr);
     return out;
 }
 
@@ -1734,7 +1862,10 @@ EventResult Engine::emitElunaUnique(EluKind kind, Guid const& guid, uint32_t ins
     if (_cfg.mode == EngineMode::Eluna)
         lock = std::unique_lock<std::recursive_mutex>(_luaMutex);
     if (!_L)
+    {
+        endTransientCallIfIdle();
         return out;
+    }
     std::vector<uint64_t> ids;
     UniqueKey exact{guid.hi, guid.lo, instance, false};
     UniqueKey wild{0, guid.lo, instance, true};
@@ -1745,8 +1876,33 @@ EventResult Engine::emitElunaUnique(EluKind kind, Guid const& guid, uint32_t ins
             ids.insert(ids.end(), it->second.begin(), it->second.end());
     }
     if (ids.empty())
+    {
+        endTransientCallIfIdle();
         return out;
-    runEluHandlers(event, args, out, ids);
+    }
+    runEluHandlers(event, args, out, ids, nullptr);
+    return out;
+}
+
+EventResult Engine::emitElunaMutable(EluKind kind, uint32_t entry, uint32_t event, std::vector<EventValue>& args)
+{
+    EventResult out;
+    std::unique_lock<std::recursive_mutex> lock;
+    if (_cfg.mode == EngineMode::Eluna)
+        lock = std::unique_lock<std::recursive_mutex>(_luaMutex);
+    if (!_L)
+    {
+        endTransientCallIfIdle();
+        return out;
+    }
+    auto it = _eluByEvent.find(entryKey(kind, entry, event));
+    if (it == _eluByEvent.end())
+    {
+        endTransientCallIfIdle();
+        return out;
+    }
+    std::vector<uint64_t> ids = it->second;
+    runEluHandlers(event, args, out, ids, &args);
     return out;
 }
 

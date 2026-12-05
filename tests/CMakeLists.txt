@@ -18,6 +18,7 @@ add_executable(forever_lua_tests
   test_budget.cpp
   test_commands.cpp
   test_core_hooks.cpp
+  test_spell_hooks.cpp
   test_db.cpp
   test_errors.cpp
   test_events.cpp

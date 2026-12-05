@@ -12,6 +12,7 @@
 #include "GuildWrite.h"
 #include "NearSearch.h"
 #include "PlayerWrites.h"
+#include "TransientStore.h"
 #include "WorldCall.h"
 
 #include "Chat.h"
@@ -255,58 +256,31 @@ void lootRecipientFromTapList(WorldObject const* obj, GuidUnorderedSet const& ta
 }
 
 // The Spell and Aura handles of the running Lua call (E2): the docs' objects are transient, so the module only keeps
-// them while the call that produced them runs (Host::endLuaCall clears the store). The handle carries the caster guid,
-// the spell id (mapId) and a store id (instanceId).
-struct TransientObjects
-{
-    std::mutex mutex;
-    uint32_t nextId = 1;
-    std::map<uint32_t, Spell*> spells;
-    std::map<uint32_t, Aura*> auras;
-    std::map<uint32_t, AuraEffect*> auraEffects;
-    std::map<uint32_t, ProcEventInfo*> procInfos;
-};
-TransientObjects& transient()
-{
-    static TransientObjects store;
-    return store;
-}
+// them while the call that produced them runs. The handle carries the caster guid, the spell id (mapId) and a store id
+// (instanceId). The store is per thread (TransientStore): one map state ending its call must not wipe the handles of a
+// dispatch that another map state's thread is still running.
+// The store itself is defined after this block: it is the host-side `flh::transient()` that GameAccess.h declares (an
+// internal-linkage copy here would make every unqualified call ambiguous).
 
 Spell* spellById(uint32_t id)
 {
-    TransientObjects& t = transient();
-    std::lock_guard<std::mutex> lock(t.mutex);
-    auto it = t.spells.find(id);
-    return it == t.spells.end() ? nullptr : it->second;
+    return static_cast<Spell*>(transient().find(id));
 }
 Aura* auraById(uint32_t id)
 {
-    TransientObjects& t = transient();
-    std::lock_guard<std::mutex> lock(t.mutex);
-    auto it = t.auras.find(id);
-    return it == t.auras.end() ? nullptr : it->second;
+    return static_cast<Aura*>(transient().find(id));
 }
 AuraEffect* auraEffectById(uint32_t id)
 {
-    TransientObjects& t = transient();
-    std::lock_guard<std::mutex> lock(t.mutex);
-    auto it = t.auraEffects.find(id);
-    return it == t.auraEffects.end() ? nullptr : it->second;
+    return static_cast<AuraEffect*>(transient().find(id));
 }
 ProcEventInfo* procInfoById(uint32_t id)
 {
-    TransientObjects& t = transient();
-    std::lock_guard<std::mutex> lock(t.mutex);
-    auto it = t.procInfos.find(id);
-    return it == t.procInfos.end() ? nullptr : it->second;
+    return static_cast<ProcEventInfo*>(transient().find(id));
 }
 uint32_t rememberAura(Aura* aura)
 {
-    TransientObjects& t = transient();
-    std::lock_guard<std::mutex> lock(t.mutex);
-    uint32_t const id = t.nextId++;
-    t.auras[id] = aura;
-    return id;
+    return transient().add(aura);
 }
 
 fl::HandleData objectHandle(WorldObject const* o)
@@ -527,19 +501,22 @@ SpellInfoBoolOp const kSpellInfoBoolOps[] = {
          return hasEffect;
      }},
 };
+
 }  // namespace
+
+// The host's transient store: the ids that handleForSpell/Aura/AuraEffect/ProcInfo hand out, and what the class methods
+// of those handles resolve (GameAccess.h declares it; SpellHooks' hook scopes use the same store).
+flh::TransientStore& transient()
+{
+    static flh::TransientStore store;
+    return store;
+}
 
 HandleData handleForSpell(Spell* spell)
 {
     if (!spell)
         return fl::HandleData{};
-    TransientObjects& t = transient();
-    uint32_t id = 0;
-    {
-        std::lock_guard<std::mutex> lock(t.mutex);
-        id = t.nextId++;
-        t.spells[id] = spell;
-    }
+    uint32_t const id = transient().add(spell);
     fl::HandleData h;
     h.kind = fl::ObjKind::Spell;
     h.guid = spell->GetCaster() ? fromGuid(spell->GetCaster()->GetGUID()) : fl::Guid{};
@@ -548,17 +525,23 @@ HandleData handleForSpell(Spell* spell)
     return h;
 }
 
+HandleData handleForAura(Aura* aura)
+{
+    if (!aura)
+        return fl::HandleData{};
+    fl::HandleData h;
+    h.kind = fl::ObjKind::Aura;
+    h.guid = aura->GetCaster() ? fromGuid(aura->GetCaster()->GetGUID()) : fl::Guid{};
+    h.mapId = aura->GetId();
+    h.instanceId = rememberAura(aura);
+    return h;
+}
+
 HandleData handleForAuraEffect(AuraEffect* eff)
 {
     if (!eff)
         return fl::HandleData{};
-    TransientObjects& t = transient();
-    uint32_t id = 0;
-    {
-        std::lock_guard<std::mutex> lock(t.mutex);
-        id = t.nextId++;
-        t.auraEffects[id] = eff;
-    }
+    uint32_t const id = transient().add(eff);
     fl::HandleData h;
     h.kind = fl::ObjKind::AuraEffect;
     h.guid = eff->GetCaster() ? fromGuid(eff->GetCaster()->GetGUID()) : fl::Guid{};
@@ -571,13 +554,7 @@ HandleData handleForProcInfo(ProcEventInfo* proc)
 {
     if (!proc)
         return fl::HandleData{};
-    TransientObjects& t = transient();
-    uint32_t id = 0;
-    {
-        std::lock_guard<std::mutex> lock(t.mutex);
-        id = t.nextId++;
-        t.procInfos[id] = proc;
-    }
+    uint32_t const id = transient().add(proc);
     fl::HandleData h;
     h.kind = fl::ObjKind::ElunaProcInfo;
     h.guid = proc->GetActor() ? fromGuid(proc->GetActor()->GetGUID()) : fl::Guid{};
@@ -588,12 +565,7 @@ HandleData handleForProcInfo(ProcEventInfo* proc)
 
 void ForeverHost::endLuaCall()
 {
-    TransientObjects& t = transient();
-    std::lock_guard<std::mutex> lock(t.mutex);
-    t.spells.clear();
-    t.auras.clear();
-    t.auraEffects.clear();
-    t.procInfos.clear();
+    transient().takeThread();   // only this thread's handles: another map state's dispatch keeps its own
 }
 
 fl::Access ForeverHost::checkAccess(fl::HandleData const& h) { return accessFor(h); }

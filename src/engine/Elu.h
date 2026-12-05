@@ -49,6 +49,9 @@ struct EventResult
     int64_t value = 0;
     bool hasText = false;    // a handler returned a new chat text
     std::string text;
+    // The raw return values of the last handler that returned any (EluReturn::Values): the spell events that override
+    // more than one value (`return amount, canBeRecalculated`). Empty for every other convention.
+    std::vector<EventValue> values;
     uint32_t calls = 0;      // handlers run
 };
 
@@ -72,6 +75,7 @@ enum class EluReturn : uint8_t
     ValueOnFirst,  // a number = new value
     StopAndValue,  // true = handled, second number = new value
     TextOnSecond,  // false = cancel, second string = new text
+    Values,        // every return value is kept (EventResult::values); the hook decides what to override
 };
 
 // What a Register*Event family knows about one event id: the docs name and the return convention.
@@ -79,6 +83,7 @@ struct EluEventSpec
 {
     char const* name;
     EluReturn ret;
+    bool integerOnly = false;   // a numeric return is an integer field (a fractional value is ignored)
 };
 
 // Null when this core does not define that event id.

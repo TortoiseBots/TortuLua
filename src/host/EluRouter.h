@@ -78,6 +78,11 @@ public:
     // The cheap gate of one map callback (M1): the Map/Instance families are asked in that map's own state (where a
     // map-only RegisterMapEvent lives), the server event in the world state.
     bool listeningMap(uint32_t mapId, uint32_t instanceId, bool instanced, uint32_t event, uint32_t serverEvent) const;
+    // A map callback from a context that is NOT the map's own thread (the world update, with the maps idle): it opens NO
+    // MapScope, so a handler can only resolve objects the access rules let the world thread touch. The Map and Instance
+    // families only. C11's CHECK_ENCOUNTER uses it: the hook may not run Lua, so the world update runs the handler here.
+    fl::EventResult mapEventNoScope(uint32_t mapId, uint32_t instanceId, uint32_t event,
+                                    std::vector<fl::EventValue> args) const;
 
     // ---- map creation (E4/E5 final check: the core holds its exclusive map lock while it creates a map) ----
     // Queues one event of a map that is still being created (CreationQueue); no Lua runs. `subject`: the creature or game
@@ -102,10 +107,13 @@ public:
     // longer resolves (false for REMOVE-type events, which are about a gone object).
     // A full queue is never silent: the drop is counted per map and logged (the first at once, then once per 10 s, the rest
     // flushed at the drain). `followPlayer`: see DeferredEvent. `extra`: further events of the same core callback, run after
-    // this one under its single liveness check (C11's Map/Instance create plus the object ADD).
+    // this one under its single liveness check (C11's Map/Instance create plus the object ADD). `behindCreation` false
+    // skips the waiting creation queue: the instance LOAD is a map-lifecycle event whose handlers must exist at the next
+    // world update, not at the first player enter (a C11 CHECK_ENCOUNTER handler registered by it).
     void queueHook(bool creating, MapKey key, uint64_t nowMs, fl::EluKind kind, uint32_t entry, uint32_t event,
                    std::vector<fl::EventValue> args, std::optional<fl::HandleData> subject, bool needsObject,
-                   bool followPlayer = false, std::vector<DeferredEvent> extra = {}) const;
+                   bool followPlayer = false, std::vector<DeferredEvent> extra = {},
+                   bool behindCreation = true) const;
     // MAP_PLAYER_ENTER (map event 4, instance event 4, server event 21): queued with the player as subject, run at the
     // drain with the player resolved by GUID (see queueHook). Only the families somebody listens to are queued.
     void queuePlayerEnter(bool creating, MapKey key, uint64_t nowMs, bool instanced, fl::HandleData player,
@@ -164,6 +172,13 @@ public:
     // QUEST_ABANDON (38) from the core's PlayerScript::OnQuestAbandon(Player*, uint32) (C5, 0.1.41): the real
     // quest-log abandon only, never a reward and never a quest the core removes itself.
     fl::EventResult questAbandoned(std::optional<MapKey> scope, fl::EventValue player, uint32_t questId) const;
+
+    // ---- spell / aura (C9/C14) ----
+    // One RegisterSpellEvent event, keyed by the spell id and run in the state of the spell's map (a map state when it
+    // is open, the world state otherwise). `args` may carry a positional table (the target-select events): a handler's
+    // change is read back into it.
+    fl::EventResult spellEvent(uint32_t spellId, uint32_t event, std::vector<fl::EventValue>& args,
+                               std::optional<MapKey> scope) const;
 
     // ---- items ----
     // ITEM USE (2) then the item gossip HELLO (1). True = cancel the spell cast (the item event returned false, or the

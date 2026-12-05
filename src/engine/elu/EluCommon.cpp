@@ -368,6 +368,8 @@ char const* hookGapFor(fl::Config const& cfg, fl::EluKind kind, uint32_t event)
     bool const gameObjectUse = fl::hasCoreHook(cfg, fl::CoreHook::GameObjectUse);
     bool const gossip = fl::hasCoreHook(cfg, fl::CoreHook::GossipSelect);
     bool const itemUse = fl::hasCoreHook(cfg, fl::CoreHook::ItemUse);
+    bool const spellScripts = fl::hasCoreHook(cfg, fl::CoreHook::SpellScripts);
+    bool const instanceHooks = fl::hasCoreHook(cfg, fl::CoreHook::InstanceHooks);
     switch (kind)
     {
         case fl::EluKind::Creature:
@@ -376,7 +378,7 @@ char const* hookGapFor(fl::Config const& cfg, fl::EluKind kind, uint32_t event)
             // event). The hook skips only this module's own forever_lua AI, which fires the same events itself. Every
             // other creature event fires only from the ScriptName forever_lua (noteEventGaps says so).
             if (event == 30)
-                return "C9";
+                return spellScripts ? nullptr : "C9";
             if (event == 36 || event == 37)
                 return c1 ? nullptr : "C1";
             if (event == 1 || event == 2 || event == 4 || event == 5)
@@ -384,7 +386,7 @@ char const* hookGapFor(fl::Config const& cfg, fl::EluKind kind, uint32_t event)
             return nullptr;
         case fl::EluKind::GameObject:
             if (event == 3)
-                return "C9";
+                return spellScripts ? nullptr : "C9";
             if (event == 12 || event == 13)
                 return c2 ? nullptr : "C2";
             if (event == 14)
@@ -394,7 +396,7 @@ char const* hookGapFor(fl::Config const& cfg, fl::EluKind kind, uint32_t event)
             // C3 (ForeverCore 0.1.40) adds the use of every item only; quest accept, expire and remove still need the
             // item's ScriptName forever_lua_item, in every core. DUMMY_EFFECT needs C9; ADD, EQUIP and UNEQUIP need C13.
             if (event == 1)
-                return "C9";
+                return spellScripts ? nullptr : "C9";
             if (event == 6 || event == 7 || event == 8)
                 return "C13";
             return event == 2 && !itemUse ? "C3" : nullptr;
@@ -442,29 +444,30 @@ char const* hookGapFor(fl::Config const& cfg, fl::EluKind kind, uint32_t event)
         case fl::EluKind::BattleGround:
             return nullptr;   // E5: the pinned core has BattlegroundScript/BattlegroundMapScript, so C12 is not needed
         case fl::EluKind::Spell:
-            return "C14";
+            return spellScripts ? nullptr : "C14";
         case fl::EluKind::Map:
             // C11: the C1/C2 add-world hooks forward CREATURE_CREATE (5) and GAMEOBJECT_CREATE (6) for instance maps on
-            // ForeverCore 0.1.40. LOAD (2) and CHECK_ENCOUNTER (7) still need InstanceScript forwarding. A world map has
+            // ForeverCore 0.1.40; 0.1.41 adds LOAD (2) and CHECK_ENCOUNTER (7) through WorldScript. A world map has
             // INITIALIZE/UPDATE/PLAYER_ENTER from its own map script.
             switch (event)
             {
                 case 5: return c1 ? nullptr : "C11";
                 case 6: return c2 ? nullptr : "C11";
                 case 2:
-                case 7: return "C11";
+                case 7: return instanceHooks ? nullptr : "C11";
                 default: return nullptr;
             }
         case fl::EluKind::Instance:
-            // An instance map has no map script at this core (the core's InstanceMapScript is database-bound): besides
-            // LOAD and CHECK_ENCOUNTER, INITIALIZE/UPDATE/PLAYER_ENTER also need C11 forwarding.
+            // An instance map has no map script at this core (the core's InstanceMapScript is database-bound): LOAD and
+            // CHECK_ENCOUNTER come from the WorldScript hooks (0.1.41), INITIALIZE/UPDATE/PLAYER_ENTER still need
+            // InstanceScript forwarding.
             switch (event)
             {
-                case 1:
                 case 2:
+                case 7: return instanceHooks ? nullptr : "C11";
+                case 1:
                 case 3:
-                case 4:
-                case 7: return "C11";
+                case 4: return "C11";
                 case 5: return c1 ? nullptr : "C11";
                 case 6: return c2 ? nullptr : "C11";
                 default: return nullptr;

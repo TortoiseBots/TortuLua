@@ -93,7 +93,9 @@ enum class CoreHook : unsigned
     GameObjectUse = 1u << 6,    // C2: AllGameObjectScript::OnGameObjectUse (notify only)
     QuestAbandon = 1u << 7,     // C5: PlayerScript::OnQuestAbandon, the real quest-log abandon (notify only)
     GameEvents = 1u << 8,       // C7: WorldScript::OnGameEventStart/OnGameEventStop (replaces the poll)
-    AreaTrigger = 1u << 9       // C8: PlayerScript::OnAreaTrigger for every trigger, enter and leave (notify only)
+    AreaTrigger = 1u << 9,      // C8: PlayerScript::OnAreaTrigger for every trigger, enter and leave (notify only)
+    SpellScripts = 1u << 10,    // C9/C14: GlobalSpellScriptLoader for any spell (spell/aura events and dummy effects)
+    InstanceHooks = 1u << 11    // C11: WorldScript::OnInstanceMapLoad/OnInstanceEncounterCheck (instance LOAD/CHECK)
 };
 
 struct Config
@@ -403,11 +405,20 @@ public:
     bool listeningEluna(EluKind kind, uint32_t entry, uint32_t event) const;
     // RegisterUniqueCreatureEvent handlers (keyed by the creature's guid and instance).
     bool listeningElunaUnique(EluKind kind, Guid const& guid, uint32_t instance, uint32_t event) const;
+    // The event ids registered for one entry, as a bit per event id (1 << event, events 0..31). One lock-free
+    // lookup instead of one per id: the spell-script loader asks this for every spell the core creates.
+    uint32_t elunaEventMask(EluKind kind, uint32_t entry) const;
+    // True when at least one handler of (kind, event) is registered for any entry (the dummy effect events, which are
+    // keyed by the creature/game object/item the spell hits, are armed from this).
+    bool listeningElunaAny(EluKind kind, uint32_t event) const;
     // Runs the handlers of one event on the calling thread, synchronously (eluna mode; the lock makes it safe).
     // `args` are the event arguments after the numeric event id.
     EventResult emitEluna(EluKind kind, uint32_t entry, uint32_t event, std::vector<EventValue> const& args);
     EventResult emitElunaUnique(EluKind kind, Guid const& guid, uint32_t instance, uint32_t event,
                                 std::vector<EventValue> const& args);
+    // The same, but a handler may change a positional-table argument in place (the spell target-select events): the
+    // table is read back into `args` after every handler, so the next handler sees the change.
+    EventResult emitElunaMutable(EluKind kind, uint32_t entry, uint32_t event, std::vector<EventValue>& args);
     // C7 (server 34/35) fallback for a core without WorldScript::OnGameEventStart/Stop: one world tick of the polled game
     // events. The first call only records the list (baseline: nothing fires); afterwards one GAME_EVENT_START (34) per id
     // added and one GAME_EVENT_STOP (35) per id removed fire, in ascending id order, each with the event id as its only
@@ -510,11 +521,14 @@ private:
         uint64_t calls = 0, errors = 0;
     };
     // What the hooks may ask without a lock (see listeningEluna): hashes of the registered (kind, event, entry) and
-    // (kind, event, low guid, instance) keys.
+    // (kind, event, low guid, instance) keys, plus the event-bit mask of one entry and the (kind, event) pairs registered
+    // for any entry (the spell loader asks both per cast/aura).
     struct ListenIndex
     {
         std::unordered_set<uint64_t> entryKeys;
         std::unordered_set<uint64_t> uniqueKeys;
+        std::unordered_set<uint64_t> anyKeys;
+        std::unordered_map<uint64_t, uint32_t> entryMasks;
     };
     struct Command
     {
@@ -590,7 +604,12 @@ private:
     bool runOneEvent(uint64_t deadlineMs);
     void deliverSelect(int ref, DbRows const& rows, std::string const& error);
     size_t runEluHandlers(uint32_t event, std::vector<EventValue> const& args, EventResult& out,
-                          std::vector<uint64_t> const& ids);
+                          std::vector<uint64_t> const& ids, std::vector<EventValue>* writeBack);
+    // A core hook may create a transient Spell/Aura handle before its emit (the adapter builds the arguments first).
+    // An emit that runs no handler must still end that call, or the handle stays live in the host's thread store until
+    // the next unrelated call. Nested calls (any engine on this thread) do not end it: the outer dispatch still owns
+    // the handles.
+    void endTransientCallIfIdle();
     uint64_t pickLuaDelay(LuaTimer const& t);
     uint64_t armLuaTimer(uint64_t publicId);
     void addListenerName(std::string const& event);
@@ -654,6 +673,7 @@ private:
     std::thread::id _luaThread;                              // eluna mode: the thread inside the lock
     uint64_t _slowHandlers = 0;
     std::shared_ptr<ListenIndex const> _listenIndex = std::make_shared<ListenIndex const>();   // atomic_load/store only
+    int _transientDepth = 0;                                 // >0: an emit is running several handlers; keep the transient objects
     std::vector<int> _deferredUnrefs;                        // refs whose release was refused at depth 8
     uint64_t _nextOwnerSweepMs = 0;                          // owner-liveness sweep of object-bound timed events
     uint64_t _sweepCursor = 0;
