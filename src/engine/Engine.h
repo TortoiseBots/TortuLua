@@ -79,7 +79,7 @@ enum class EngineMode
     Eluna    // the Eluna-compatible API (E0/E1): classes over the handles, Register* events, raw SQL
 };
 
-// Core hooks of the maintainers' API specification, section 6 that the pinned core (ForeverCore 0.1.40) has. The
+// Core hooks of the maintainers' API specification, section 6 that the pinned core (ForeverCore 0.1.41) has. The
 // values are the bits cmake/DetectCoreHooks.cmake writes into FL_CORE_HOOK_MASK; the host copies the mask into Config.
 // The engine uses it only for its "needs core hook Cn" lines: the adapters themselves are compiled in or out.
 enum class CoreHook : unsigned
@@ -90,7 +90,10 @@ enum class CoreHook : unsigned
     ItemUse = 1u << 3,          // C3: PlayerScript::OnItemUse for every item
     PlayerCommand = 1u << 4,    // C4: PlayerScript::OnCommand before the core's permission checks
     CreatureEvents = 1u << 5,   // C1: OnCreatureEngage/LeaveCombat/JustDied/Appear for every creature (notify only)
-    GameObjectUse = 1u << 6     // C2: AllGameObjectScript::OnGameObjectUse (notify only)
+    GameObjectUse = 1u << 6,    // C2: AllGameObjectScript::OnGameObjectUse (notify only)
+    QuestAbandon = 1u << 7,     // C5: PlayerScript::OnQuestAbandon, the real quest-log abandon (notify only)
+    GameEvents = 1u << 8,       // C7: WorldScript::OnGameEventStart/OnGameEventStop (replaces the poll)
+    AreaTrigger = 1u << 9       // C8: PlayerScript::OnAreaTrigger for every trigger, enter and leave (notify only)
 };
 
 struct Config
@@ -405,12 +408,21 @@ public:
     EventResult emitEluna(EluKind kind, uint32_t entry, uint32_t event, std::vector<EventValue> const& args);
     EventResult emitElunaUnique(EluKind kind, Guid const& guid, uint32_t instance, uint32_t event,
                                 std::vector<EventValue> const& args);
-    // C7 (server 34/35, approximation): one world tick of the polled game events. The first call only records the list
-    // (baseline: nothing fires); afterwards one GAME_EVENT_START (34) per id added and one GAME_EVENT_STOP (35) per id
-    // removed fire, in ascending id order, each with the event id as its only argument. A start and a stop inside one
-    // tick fire nothing. The baseline is dropped with the last server 34/35 handler (removeEluHandler), so the next
-    // listener starts with a fresh baseline instead of a burst of STARTs for the events already running.
+    // C7 (server 34/35) fallback for a core without WorldScript::OnGameEventStart/Stop: one world tick of the polled game
+    // events. The first call only records the list (baseline: nothing fires); afterwards one GAME_EVENT_START (34) per id
+    // added and one GAME_EVENT_STOP (35) per id removed fire, in ascending id order, each with the event id as its only
+    // argument. A start and a stop inside one tick fire nothing, and an event that started between handler registration
+    // and this first poll is part of the baseline (no START). The baseline is dropped with the last server 34/35 handler
+    // (removeEluHandler), so the next listener starts with a fresh baseline instead of a burst of STARTs for the events
+    // already running. Used only on a core without FL_CORE_HOOK_C7 (the router asks the config); with the native hook
+    // nothing polls.
     size_t pollGameEvents(std::vector<uint32_t> const& active);
+    // C7 native (WorldScript::OnGameEventStart/Stop): the core hook runs on the world thread and may hold core locks, so
+    // it only queues. The next world update (drainGameEvents) runs 34/35 in the order the core reported them; a start
+    // and a stop inside one tick BOTH fire. Bounded: a full queue drops and logs (the world thread is then stuck in the
+    // hook stack, not short of ticks).
+    void queueGameEvent(uint32_t id, bool started);
+    size_t drainGameEvents();
 
     // CreateLuaEvent / WorldObject:RegisterEvent. `ref` is the Lua callback (owned). delayMin == delayMax: fixed.
     uint64_t addLuaEvent(int ref, uint64_t delayMin, uint64_t delayMax, uint32_t repeats,
@@ -483,6 +495,10 @@ public:
     void recordScriptError(std::string const& what, std::string const& error);
 
 private:
+    // The native game-event notifications of one world tick are a handful; the cap only bounds a world thread that
+    // keeps queuing without an update (it is then stuck inside the core, not short of ticks, and the drop is logged).
+    static constexpr size_t kMaxQueuedGameEvents = 4096;
+
     struct Handler
     {
         uint64_t id = 0;
@@ -626,6 +642,12 @@ private:
     // first poll after the last 34/35 handler went away: that poll only records the list.
     std::set<uint32_t> _gameEvents;
     bool _gameEventBaseline = false;
+    // C7 native: the notifications WorldScript::OnGameEventStart/Stop queued for the next world update. A queue of its
+    // own (not _luaMutex) because the hook must not wait for a Lua call on a map thread; the drain takes the whole list
+    // before it runs anything.
+    std::mutex _gameEventQueueMutex;
+    std::deque<std::pair<uint32_t, bool>> _gameEventQueue;
+    uint64_t _gameEventDropped = 0;
     uint32_t _rng = 0x9e3779b9u;
     std::deque<ScriptError> _errorRing;
     mutable std::recursive_mutex _luaMutex;                  // eluna mode: every Lua call holds it

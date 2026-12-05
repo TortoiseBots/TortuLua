@@ -127,6 +127,21 @@ public:
     bool itemUse(std::optional<MapKey> scope, uint32_t entry, fl::EventValue player, fl::EventValue item,
                  fl::EventValue target) const;
 
+    // C5: PlayerScript::OnQuestAbandon (ForeverCore 0.1.41): docs QUEST_ABANDON (38), (event, player, quest id). Runs on
+    // the player's thread and fires synchronously in its map scope, like OnQuestStatusChange; notify only.
+    fl::EventResult questAbandoned(std::optional<MapKey> scope, fl::EventValue player, uint32_t questId) const;
+
+    // C8: PlayerScript::OnAreaTrigger (ForeverCore 0.1.41): docs TRIGGER_ON_TRIGGER (24) for every trigger, enter
+    // only (the Lua table has no leave event). Notify only, the hook is void: a trigger whose areatrigger_scripts row
+    // names forever_lua_areatrigger is left to that ScriptName, which can return true and skip the core's default.
+    void areaTrigger(std::optional<MapKey> scope, fl::EventValue player, uint32_t triggerId) const;
+    // True when a trigger's ScriptName is the module's area trigger script (the native hook skips those triggers).
+    static bool ownsAreaTriggerScript(std::string_view name);
+
+    // C7: WorldScript::OnGameEventStart/Stop (ForeverCore 0.1.41): docs GAME_EVENT_START (34) / GAME_EVENT_STOP (35),
+    // (event, game-event id). Queued for the next world update, never run inside the core hook.
+    void gameEvent(uint32_t id, bool started) const;
+
 private:
     bool has(fl::CoreHook hook) const;
     void object(HookWhen when, fl::EluKind kind, Subject const& me, uint32_t event, std::vector<fl::EventValue> args,

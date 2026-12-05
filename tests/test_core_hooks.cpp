@@ -21,7 +21,10 @@ unsigned const kAllHooks = static_cast<unsigned>(fl::CoreHook::AllCreature) |
                            static_cast<unsigned>(fl::CoreHook::ItemUse) |
                            static_cast<unsigned>(fl::CoreHook::PlayerCommand) |
                            static_cast<unsigned>(fl::CoreHook::CreatureEvents) |
-                           static_cast<unsigned>(fl::CoreHook::GameObjectUse);
+                           static_cast<unsigned>(fl::CoreHook::GameObjectUse) |
+                           static_cast<unsigned>(fl::CoreHook::QuestAbandon) |
+                           static_cast<unsigned>(fl::CoreHook::GameEvents) |
+                           static_cast<unsigned>(fl::CoreHook::AreaTrigger);
 
 struct HooksRig : Rig
 {
@@ -974,10 +977,11 @@ TEST_CASE("pet add: a queued ADD with a Pet guid is delivered once on its own ma
     CHECK(log.empty());
 }
 
-// C7 (0.1.40 approximation): GAME_EVENT_START/STOP come from a once-per-world-tick diff of the active event list.
-TEST_CASE("C7: game events are diffed from the polled active list, baseline first and ascending ids")
+// C7 fallback (a core without WorldScript::OnGameEventStart/Stop): GAME_EVENT_START/STOP come from a once-per-world-tick
+// diff of the active event list. The engine must not poll on a core that has the native hook (tested below).
+TEST_CASE("C7 fallback: game events are diffed from the polled active list, baseline first and ascending ids")
 {
-    HooksRig rig(kAllHooks);
+    HooksRig rig(kAllHooks & ~static_cast<unsigned>(fl::CoreHook::GameEvents));
     rig.ok("log = {} "
            "RegisterServerEvent(34, function(ev, id) log[#log+1] = 'start:' .. id end) "
            "RegisterServerEvent(35, function(ev, id) log[#log+1] = 'stop:' .. id end)");
@@ -1001,11 +1005,11 @@ TEST_CASE("C7: game events are diffed from the polled active list, baseline firs
     CHECK(rig.ok("return table.concat(log, ',')") == "start:7,start:11,stop:7,stop:9");
 }
 
-// C7: no handler means the core's list is never read, and removing the last handler drops the baseline (a new listener
-// does not get a burst of STARTs for the events that are already running).
-TEST_CASE("C7: the poll reads nothing without a handler and a re-added handler starts from a fresh baseline")
+// C7 fallback: no handler means the core's list is never read, and removing the last handler drops the baseline (a new
+// listener does not get a burst of STARTs for the events that are already running).
+TEST_CASE("C7 fallback: the poll reads nothing without a handler and a re-added handler starts from a fresh baseline")
 {
-    HooksRig rig(kAllHooks);
+    HooksRig rig(kAllHooks & ~static_cast<unsigned>(fl::CoreHook::GameEvents));
     auto poll = [&] { return rig.router.pollGameEvents([&] { return rig.host.activeGameEvents(); }); };
     rig.host.activeEvents = {3, 4};
     CHECK(poll() == 0);
@@ -1033,8 +1037,59 @@ TEST_CASE("C7: the poll reads nothing without a handler and a re-added handler s
     CHECK(rig.ok("return table.concat(log, ',')") == "stop:4");
 }
 
-// C8 (0.1.40 interim): TRIGGER_ON_TRIGGER (server 24) through the area trigger ScriptName; a handler's true means the
-// core skips its default action.
+// C7 native (0.1.41): WorldScript::OnGameEventStart/Stop queue the Lua call; the next world update runs it, in the order
+// the core reported it, and a start and a stop of the same tick both fire.
+TEST_CASE("C7 native: game-event hooks queue, the world update runs them in order, nothing ran inside the hook")
+{
+    HooksRig rig(kAllHooks);
+    rig.ok("log = {} "
+           "RegisterServerEvent(34, function(ev, id) log[#log+1] = 'start:' .. id end) "
+           "RegisterServerEvent(35, function(ev, id) log[#log+1] = 'stop:' .. id end)");
+    rig.dispatch.gameEvent(7, true);
+    rig.dispatch.gameEvent(9, true);
+    rig.dispatch.gameEvent(7, false);
+    CHECK(rig.ok("return #log") == "0");         // the hook only queued
+    CHECK(rig.router.drainGameEvents() == 3);
+    CHECK(rig.ok("return table.concat(log, ',')") == "start:7,start:9,stop:7");
+    CHECK(rig.router.drainGameEvents() == 0);    // the queue is empty afterwards
+
+    // No handler for either event: nothing is queued.
+    rig.ok("ClearServerEvents(34) ClearServerEvents(35) log = {}");
+    rig.dispatch.gameEvent(5, true);
+    CHECK(rig.router.drainGameEvents() == 0);
+    CHECK(rig.ok("return #log") == "0");
+}
+
+// C7: exactly one path is active. With the native hook the poll does nothing (the core's list is never read); without
+// it the hook queues nothing and the poll fires.
+TEST_CASE("C7: the native hook and the poll never both fire")
+{
+    {
+        HooksRig native(kAllHooks);
+        native.ok("log = {} RegisterServerEvent(34, function(ev, id) log[#log+1] = 'start:' .. id end)");
+        native.host.activeEvents = {1, 2};
+        CHECK(native.router.pollGameEvents([&] { return native.host.activeGameEvents(); }) == 0);
+        CHECK(native.host.activeEventReads == 0);
+        native.dispatch.gameEvent(3, true);
+        CHECK(native.router.drainGameEvents() == 1);
+        CHECK(native.ok("return table.concat(log, ',')") == "start:3");
+    }
+    {
+        HooksRig legacy(kAllHooks & ~static_cast<unsigned>(fl::CoreHook::GameEvents));
+        legacy.ok("log = {} RegisterServerEvent(34, function(ev, id) log[#log+1] = 'start:' .. id end)");
+        legacy.dispatch.gameEvent(3, true);       // no hook: nothing is queued
+        CHECK(legacy.router.drainGameEvents() == 0);
+        CHECK(legacy.ok("return #log") == "0");
+        legacy.host.activeEvents = {1};
+        CHECK(legacy.router.pollGameEvents([&] { return legacy.host.activeGameEvents(); }) == 0);   // baseline
+        legacy.host.activeEvents = {1, 3};
+        CHECK(legacy.router.pollGameEvents([&] { return legacy.host.activeGameEvents(); }) == 1);
+        CHECK(legacy.ok("return table.concat(log, ',')") == "start:3");
+    }
+}
+
+// C8 (interim ScriptName path): TRIGGER_ON_TRIGGER (server 24) through the area trigger ScriptName; a handler's true
+// means the core skips its default action.
 TEST_CASE("C8: TRIGGER_ON_TRIGGER fires (player, trigger id) and a true answer is honoured")
 {
     HooksRig rig(kAllHooks);
@@ -1053,10 +1108,31 @@ TEST_CASE("C8: TRIGGER_ON_TRIGGER fires (player, trigger id) and a true answer i
     CHECK_FALSE(rig.router.areaTrigger(std::nullopt, handle(pl), 4242));
 }
 
-// QUEST_ABANDON (player 38, 0.1.40 approximation): the core's status pair fires 51 and 38 on a change to NONE, but a
-// reward reports REWARDED there even when GetQuestStatus reads NONE afterwards (repeatable, daily, dungeon-finder
-// quests are never marked rewarded server-side).
-TEST_CASE("QUEST_ABANDON: a change to NONE fires 38 and 51, a reward (and a repeatable reward reading NONE) does not")
+// C8 native (0.1.41): PlayerScript::OnAreaTrigger fires 24 for every trigger and its answer is dropped. A trigger whose
+// ScriptName is the module's area trigger script is left to that ScriptName, so one entry never fires twice.
+TEST_CASE("C8 native: the area trigger hook fires every trigger, notify only, and yields to its own ScriptName")
+{
+    HooksRig rig(kAllHooks);
+    fl::HandleData pl = FakeHost::player(11, 0, 0);
+    rig.host.add(pl, fl::ObjectInfo());
+    rig.ok("seen = {} RegisterServerEvent(24, function(ev, player, id) seen[#seen+1] = id return true end)");
+    rig.dispatch.areaTrigger(std::nullopt, handle(pl), 4242);
+    CHECK(rig.ok("return table.concat(seen, ',')") == "4242");   // the handler's true changed nothing
+    rig.dispatch.areaTrigger(std::nullopt, handle(pl), 4243);
+    CHECK(rig.ok("return table.concat(seen, ',')") == "4242,4243");
+
+    rig.ok("ClearServerEvents(24)");
+    rig.dispatch.areaTrigger(std::nullopt, handle(pl), 4244);
+    CHECK(rig.ok("return #seen") == "2");
+
+    CHECK(flh::HookDispatch::ownsAreaTriggerScript("forever_lua_areatrigger"));
+    CHECK_FALSE(flh::HookDispatch::ownsAreaTriggerScript("forever_lua"));
+    CHECK_FALSE(flh::HookDispatch::ownsAreaTriggerScript(""));
+}
+
+// QUEST_ABANDON (player 38, 0.1.41): the core's PlayerScript::OnQuestAbandon, which fires only for a real quest-log
+// abandon. A reward or a status change is not an abandon and never fires it.
+TEST_CASE("QUEST_ABANDON: the core's abandon hook fires 38, a status change alone does not")
 {
     HooksRig rig(kAllHooks);
     fl::HandleData pl = FakeHost::player(11, 0, 0);
@@ -1064,39 +1140,36 @@ TEST_CASE("QUEST_ABANDON: a change to NONE fires 38 and 51, a reward (and a repe
     rig.ok("log = {} "
            "RegisterPlayerEvent(51, function(ev, p, id, status) log[#log+1] = 'status:' .. id .. ':' .. status end) "
            "RegisterPlayerEvent(38, function(ev, p, id) log[#log+1] = 'abandon:' .. id end)");
-    auto change = [&](uint32_t quest, uint32_t status) {
-        rig.router.questStatusChanged(std::nullopt, handle(pl), quest, status);
-    };
-    auto pair = [&](uint32_t quest, uint32_t oldStatus, uint32_t newStatus) {
-        rig.router.questAbandoned(std::nullopt, handle(pl), quest, oldStatus, newStatus);
-    };
 
-    // Incomplete, then the abandon: the core's two callbacks for one change.
-    change(77, 2);
-    pair(77, 2, 0);
+    rig.router.questStatusChanged(std::nullopt, handle(pl), 77, 2);   // accepted/incomplete
+    rig.dispatch.questAbandoned(std::nullopt, handle(pl), 77);
     CHECK(rig.ok("return table.concat(log, ',')") == "status:77:2,abandon:77");
 
-    // A reward: the 4-argument notification says REWARDED.
+    // A reward: the core only reports the status change, never an abandon.
     rig.ok("log = {}");
-    change(78, 4);
-    pair(78, 2, 4);
+    rig.router.questStatusChanged(std::nullopt, handle(pl), 78, 4);
     CHECK(rig.ok("return table.concat(log, ',')") == "status:78:4");
 
-    // A repeatable/daily reward: GetQuestStatus reads NONE after it, while the 4-argument call says REWARDED.
-    rig.ok("log = {}");
-    change(79, 0);
-    pair(79, 2, 4);
-    CHECK(rig.ok("return table.concat(log, ',')") == "status:79:0");
-
-    // A quest removed by a spell, a GM command or a script: a real status change to NONE, and it fires (documented).
-    rig.ok("log = {}");
-    change(80, 0);
-    pair(80, 3, 0);
-    CHECK(rig.ok("return table.concat(log, ',')") == "status:80:0,abandon:80");
-
-    // No listener: nothing runs, nothing is logged.
+    // No listener: nothing runs.
     rig.ok("ClearPlayerEvents(38) ClearPlayerEvents(51) log = {}");
-    change(81, 2);
-    pair(81, 2, 0);
+    rig.dispatch.questAbandoned(std::nullopt, handle(pl), 79);
     CHECK(rig.ok("return #log") == "0");
+}
+
+// QUEST_ABANDON on a core without PlayerScript::OnQuestAbandon: the event registers and logs the missing hook once
+// (a documented stub) instead of firing from a status pair that cannot tell an abandon from a reward.
+TEST_CASE("QUEST_ABANDON: a core without the hook logs C5 and never fires")
+{
+    HooksRig rig(kAllHooks & ~static_cast<unsigned>(fl::CoreHook::QuestAbandon));
+    rig.ok("log = {} RegisterPlayerEvent(38, function(ev, p, id) log[#log+1] = id end)");
+    CHECK(rig.host.logContains("player QUEST_ABANDON needs core hook C5"));
+    fl::HandleData pl = FakeHost::player(11, 0, 0);
+    rig.host.add(pl, fl::ObjectInfo());
+    rig.dispatch.questAbandoned(std::nullopt, handle(pl), 77);
+    rig.router.questStatusChanged(std::nullopt, handle(pl), 77, 0);
+    CHECK(rig.ok("return #log") == "0");
+
+    HooksRig hooked(kAllHooks);
+    hooked.ok("RegisterPlayerEvent(38, function() end)");
+    CHECK_FALSE(hooked.host.logContains("needs core hook C5"));
 }

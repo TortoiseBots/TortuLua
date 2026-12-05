@@ -96,6 +96,10 @@ KNOWN_EXTRA_METHODS["Bot"].update({name: "our extension (B2): the order of this 
 # Facts from the documentation/spec that the report states next to an event (kept short and sourced).
 EVENT_NOTES = {
     ("server", 6): "the spec names no driving hook (section 3: none); the engine registers it and logs nothing",
+    ("server", 24): "0.1.41: every trigger entered, notify only (OnAreaTrigger); the forever_lua_areatrigger "
+                    "ScriptName can skip the core's default",
+    ("server", 34): "0.1.41: OnGameEventStart, queued to the next world update; without the hook, polled once per tick",
+    ("server", 35): "0.1.41: OnGameEventStop, queued to the next world update; without the hook, polled once per tick",
     ("server", 17): "world (continent) maps only; dungeons and raids need C11",
     ("server", 18): "world (continent) maps only; dungeons and raids need C11",
     ("server", 21): "world (continent) maps only; dungeons and raids need C11",
@@ -112,6 +116,7 @@ EVENT_NOTES = {
     ("player", 20): "a changed message is written back; a false return cannot block it (the core's OnChat hook is void)",
     ("player", 21): "a changed message is written back; a false return cannot block it (the core's OnChat hook is void)",
     ("player", 22): "a changed message is written back; a false return cannot block it (the core's OnChat hook is void)",
+    ("player", 38): "0.1.41: the core's quest-log abandon only (no reward, no core removal); older cores need C5",
     ("map", 5): "dungeon and raid maps only (C11): the C1 add hook forwards it; registering it for a world map raises",
     ("map", 6): "dungeon and raid maps only (C11): the C2 add hook forwards it; registering it for a world map raises",
     ("instance", 5): "dungeon and raid maps (C11) via the C1 add hook; the argument is the instance's own map",
@@ -475,11 +480,11 @@ def tokens(text):
     return out
 
 
-# The core hooks the pinned core has: ForeverCore 0.1.40 (commit 909a69a07d) declares AllCreatureScript with the
-# add/remove pair and the combat notifications, AllGameObjectScript with add/remove and use, and the PlayerScript hooks
-# (gossip select with an ObjectGuid source, item use, command). C5-C14 exist nowhere.
+# The core hooks the pinned core has: ForeverCore 0.1.41 declares C1-C4 (the 0.1.40 set), the single C5 quest-abandon hook
+# (PlayerScript::OnQuestAbandon), C7 (WorldScript::OnGameEventStart/Stop) and C8 (PlayerScript::OnAreaTrigger). The other
+# C5-C14 hooks exist nowhere.
 PINNED_CORE_HOOKS = frozenset({"AllCreature", "AllGameObject", "GossipSelect", "ItemUse", "PlayerCommand",
-                               "CreatureEvents", "GameObjectUse"})
+                               "CreatureEvents", "GameObjectUse", "QuestAbandon", "GameEvents", "AreaTrigger"})
 
 
 class Eval:
@@ -1121,16 +1126,19 @@ class Coverage:
             "the maintainers' API specification, sections 2-4 and 7). Regenerate with `tools/coverage/gen_coverage.py --write`; "
             "`tools/coverage/gen_coverage.py --check` fails when the engine registers a name this file does not list.",
             "",
-            "Status is computed for the pinned core **with** the C1-C4 core hooks (ForeverCore 0.1.40, detection mask "
-            "127): those events fire globally, without the ScriptName interim path. An event whose notification still "
-            "needs a hook the core lacks registers and logs `needs core hook Cn` once; `Requires` names that hook. "
-            "C5-C14 have no core hook on this pin, with one exception: C11's CREATURE_CREATE and GAMEOBJECT_CREATE on "
-            "dungeon and raid maps are forwarded from the C1/C2 add hooks.",
+            "Status is computed for the pinned core **with** the C1-C4 core hooks plus the single 0.1.41 hooks C5 "
+            "(quest abandon), C7 (game events) and C8 (area trigger) — ForeverCore 0.1.41, detection mask 1023: those "
+            "events fire globally, without the ScriptName interim path. An event whose notification still needs a hook "
+            "the core lacks registers and logs `needs core hook Cn` once; `Requires` names that hook. The other C5-C14 "
+            "hooks have no core hook on this pin, with one exception: C11's CREATURE_CREATE and GAMEOBJECT_CREATE on "
+            "dungeon and raid maps are forwarded from the C1/C2 add hooks. On an older core (0.1.40: mask 127) the three "
+            "events keep their documented fallback: server 24 the forever_lua_areatrigger ScriptName, 34/35 the "
+            "once-per-tick poll, and player 38 becomes a `needs core hook C5` stub.",
             "",
             "Status legend: **implemented** = registered and works; **implemented (approximation)** = registered and "
-            "fires through a derived path, with the limits named in the Note (a once-per-tick poll of the game-event "
-            "list, an area trigger ScriptName, a quest status that reads NONE); **stub** = the call or the registration "
-            "raises the documented error (`not available on Classic 1.60`, `not available on this core`, "
+            "fires through a derived path, with the limits named in the Note (an area trigger ScriptName, a once-per-tick "
+            "poll of the game-event list; both only on a core without the 0.1.41 hook); **stub** = the call or the "
+            "registration raises the documented error (`not available on Classic 1.60`, `not available on this core`, "
             "`needs core hook Cn`); "
             "**missing** = documented and not in the engine; **extra** = in the engine and not in the documented API "
             "(our extensions, the Lua sandbox).",
@@ -1199,8 +1207,9 @@ class Coverage:
                 "`createClass` calls.",
                 "* Events: the `SpecRow` tables of `EluAlias.cpp`, joined to the families by `eluEventSpec`; the hook "
                 "note comes from `hookGapFor`, the derived-path note from `approximationNoteFor` and the Classic-era "
-                "note from `classicStubFor` (`EluCommon.cpp`), evaluated for the pinned core (ForeverCore 0.1.40: "
-                "C1-C4 present, C5-C14 absent except the C11 create events forwarded from C1/C2).",
+                "note from `classicStubFor` (`EluCommon.cpp`), evaluated for the pinned core (ForeverCore 0.1.41: C1-C4, "
+                "the C5 quest-abandon hook, C7 game events and C8 area trigger present; the other C5-C14 absent except "
+                "the C11 create events forwarded from C1/C2).",
                 "* Stub detection: the registered C++ function (or the single function it only forwards to) raises "
                 "`not available on Classic 1.60`, `needs core hook Cn` or `not available on this server`; a name "
                 "registered with `addCoreStubMethod` or raising `not available on this core` is a core stub.", ""]

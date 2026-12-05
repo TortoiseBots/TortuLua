@@ -906,9 +906,15 @@ void Engine::adoptState(Engine& o)
     _queue.clear();     // queued events belonged to the old handlers: dropped, the drop counter stays
     _pending.reset();
     // C7: the adopted handlers are a new listener set. The next poll records the running events as their baseline
-    // instead of firing START for everything that was already active before the reload.
+    // instead of firing START for everything that was already active before the reload; a queued native notification
+    // belonged to the old handlers and is dropped.
     _gameEvents.clear();
     _gameEventBaseline = false;
+    {
+        std::lock_guard<std::mutex> lock(_gameEventQueueMutex);
+        _gameEventQueue.clear();
+        _gameEventDropped = 0;
+    }
     for (auto const& e : _db)
         _host.cancelSelect(e.first);   // their callbacks lived in the state that is going away
     _db.clear();
@@ -1772,6 +1778,38 @@ size_t Engine::pollGameEvents(std::vector<uint32_t> const& active)
     for (auto const& c : changes)
         emitEluna(EluKind::Server, 0, c.second ? 34 : 35, {EventValue(static_cast<int64_t>(c.first))});
     return changes.size();
+}
+
+void Engine::queueGameEvent(uint32_t id, bool started)
+{
+    // The core hook may run inside the game-event manager's own update: no Lua, no host call under this lock. The next
+    // world update drains whatever arrived, in the order the core reported it.
+    std::lock_guard<std::mutex> lock(_gameEventQueueMutex);
+    if (_gameEventQueue.size() >= kMaxQueuedGameEvents)
+    {
+        ++_gameEventDropped;
+        return;
+    }
+    _gameEventQueue.emplace_back(id, started);
+}
+
+size_t Engine::drainGameEvents()
+{
+    std::deque<std::pair<uint32_t, bool>> pending;
+    uint64_t dropped = 0;
+    {
+        std::lock_guard<std::mutex> lock(_gameEventQueueMutex);
+        pending.swap(_gameEventQueue);
+        dropped = _gameEventDropped;
+        _gameEventDropped = 0;
+    }
+    if (dropped && _cfg.mode == EngineMode::Eluna)
+        _host.log(LogLevel::Warn, "ForeverLua: " + std::to_string(dropped) +
+                                      " game-event notifications were dropped: the world update did not run "
+                                      "while the hooks queued them");
+    for (auto const& [id, started] : pending)
+        emitEluna(EluKind::Server, 0, started ? 34 : 35, {EventValue(static_cast<int64_t>(id))});
+    return pending.size();
 }
 
 bool Engine::post(QueuedEvent&& event)

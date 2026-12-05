@@ -403,8 +403,8 @@ char const* hookGapFor(fl::Config const& cfg, fl::EluKind kind, uint32_t event)
         case fl::EluKind::Server:
             switch (event)
             {
-                // 24 (TRIGGER_ON_TRIGGER), 34 and 35 (GAME_EVENT_START/STOP) fire through the approximations below
-                // (approximationNoteFor): the area trigger ScriptName, and the once-per-tick poll of the active list.
+                // 24 (TRIGGER_ON_TRIGGER), 34 and 35 (GAME_EVENT_START/STOP): the 0.1.41 hook when the core has it, else
+                // a fallback that still fires (approximationNoteFor). Neither is a gap.
                 case 31: return c1 ? nullptr : "C1";
                 case 32: return c2 ? nullptr : "C2";
                 default: return nullptr;
@@ -413,9 +413,11 @@ char const* hookGapFor(fl::Config const& cfg, fl::EluKind kind, uint32_t event)
             switch (event)
             {
                 case 42: return fl::hasCoreHook(cfg, fl::CoreHook::PlayerCommand) ? nullptr : "C4";
+                // 38 (QUEST_ABANDON) needs PlayerScript::OnQuestAbandon (0.1.41). Without it there is no honest way to
+                // tell an abandon from a reward that reads NONE afterwards, so it stays a documented stub.
+                case 38: return fl::hasCoreHook(cfg, fl::CoreHook::QuestAbandon) ? nullptr : "C5";
                 // 18-22 (CHAT, WHISPER, GROUP_CHAT, GUILD_CHAT, CHANNEL_CHAT) are fired by PlayerScript::OnChat in both
                 // supported cores. The hook is void: a handler's false cannot block the message (EluHooks logs that gap).
-                // 38 (QUEST_ABANDON) fires from PlayerScript::OnQuestStatusChange's status pair (approximationNoteFor).
                 case 23:
                 case 29:
                 case 31:
@@ -486,15 +488,16 @@ char const* classicStubFor(fl::EluKind kind, uint32_t event)
 }
 
 // The events the engine does fire without a core hook, with the limits a script sees; the coverage report and the
-// once-per-event log line both come from here. The status names ("interim:" / "approximation:") are the report's.
-char const* approximationNoteFor(fl::EluKind kind, uint32_t event)
+// once-per-event log line both come from here. The status names ("interim:" / "approximation:") are the report's. On a
+// core with the native hook (0.1.41) none of these applies.
+char const* approximationNoteFor(fl::Config const& cfg, fl::EluKind kind, uint32_t event)
 {
-    if (kind == fl::EluKind::Server && event == 24)
+    if (kind == fl::EluKind::Server && event == 24 && !fl::hasCoreHook(cfg, fl::CoreHook::AreaTrigger))
         return "interim: the core's ScriptName forever_lua_areatrigger";
-    if (kind == fl::EluKind::Server && (event == 34 || event == 35))
-        return "approximation: polled once per world tick";
-    if (kind == fl::EluKind::Player && event == 38)
-        return "approximation: status NONE after a change; also fires for a quest a spell or script removes";
+    if (kind == fl::EluKind::Server && (event == 34 || event == 35) &&
+        !fl::hasCoreHook(cfg, fl::CoreHook::GameEvents))
+        return "approximation: polled once per world tick (an event already running when the first handler registers "
+               "fires no START)";
     return nullptr;
 }
 }  // namespace
@@ -522,7 +525,7 @@ void noteEventGaps(lua_State* L, fl::EluKind kind, uint32_t event)
                                                        " needs core hook " + hook + interim);
         }
     }
-    if (char const* note = approximationNoteFor(kind, event))
+    if (char const* note = approximationNoteFor(eng(L).config(), kind, event))
     {
         if (eng(L).noteHookGap("elu-approx-" + family + "-" + std::to_string(event)))
         {

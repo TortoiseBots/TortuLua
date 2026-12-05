@@ -215,9 +215,34 @@ size_t EluRouter::pollGameEvents(std::function<std::vector<uint32_t>()> const& a
     std::shared_ptr<fl::Engine> e = engine(EluKind::Server, std::nullopt);
     if (!e)
         return 0;
+    if (fl::hasCoreHook(e->config(), fl::CoreHook::GameEvents))
+        return 0;   // the native WorldScript hook is the active path: never poll as well, or every event fires twice
     if (!e->listeningEluna(EluKind::Server, 0, 34) && !e->listeningEluna(EluKind::Server, 0, 35))
         return 0;
     return e->pollGameEvents(active());
+}
+
+void EluRouter::gameEvent(uint32_t id, bool started) const
+{
+    std::shared_ptr<fl::Engine> e = engine(EluKind::Server, std::nullopt);
+    if (!e || e->config().mode != fl::EngineMode::Eluna ||
+        !fl::hasCoreHook(e->config(), fl::CoreHook::GameEvents))
+        return;   // test mode, or a core without the hook (the poll is the path there)
+    if (!e->listeningEluna(EluKind::Server, 0, started ? 34 : 35))
+        return;
+    e->queueGameEvent(id, started);
+}
+
+size_t EluRouter::drainGameEvents() const
+{
+    std::shared_ptr<fl::Engine> e = engine(EluKind::Server, std::nullopt);
+    return e ? e->drainGameEvents() : 0;
+}
+
+void EluRouter::areaTriggerNotify(std::optional<MapKey> scope, EventValue player, uint32_t triggerId) const
+{
+    // The core then runs the trigger's own script and its default handling unchanged: the (void) answer is dropped.
+    fireIn(scope, EluKind::Server, 0, 24, {std::move(player), EventValue(static_cast<int64_t>(triggerId))});
 }
 
 bool EluRouter::areaTrigger(std::optional<MapKey> scope, EventValue player, uint32_t triggerId) const
@@ -235,14 +260,8 @@ EventResult EluRouter::questStatusChanged(std::optional<MapKey> scope, EventValu
                    EventValue(static_cast<int64_t>(status))});
 }
 
-EventResult EluRouter::questAbandoned(std::optional<MapKey> scope, EventValue player, uint32_t questId,
-                                      uint32_t oldStatus, uint32_t newStatus) const
+EventResult EluRouter::questAbandoned(std::optional<MapKey> scope, EventValue player, uint32_t questId) const
 {
-    // QUEST_STATUS_NONE is 0 in both supported cores. A change to NONE from a non-NONE status is an abandon or a
-    // removal; the core's reward notification passes REWARDED here, so a repeatable/daily reward that reads NONE
-    // afterwards never reaches this branch.
-    if (newStatus != 0 || oldStatus == 0)
-        return EventResult();
     return fireIn(scope, EluKind::Player, 0, 38, {std::move(player), EventValue(static_cast<int64_t>(questId))});
 }
 

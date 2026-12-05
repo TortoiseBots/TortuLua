@@ -135,12 +135,25 @@ public:
     // docs: on_command (event, player, command); false = the script handled it and the core stops.
     fl::EventResult playerCommand(std::optional<MapKey> scope, fl::EventValue player, std::string const& command) const;
 
-    // ---- the 0.1.40 approximations: C7 polling, QUEST_ABANDON, C8 area trigger ----
-    // One world tick of the polled game events. `active` reads the core's active event ids; it is called only while a
-    // handler for GAME_EVENT_START (34) or GAME_EVENT_STOP (35) is registered, so an idle server never touches the
-    // core's list. The world state keeps the last list and diffs it (Engine::pollGameEvents). Returns events fired.
+    // ---- the 0.1.41 hooks (C5/C7/C8) and the fallbacks of the cores without them ----
+    // C7 native: one WorldScript::OnGameEventStart (34) or OnGameEventStop (35) notification, queued for the next world
+    // update (the hook must not run Lua). Only on a core with CoreHook::GameEvents and while somebody listens; on a
+    // core without it this is a no-op. `id` is the core's game-event id.
+    void gameEvent(uint32_t id, bool started) const;
+    // Runs the queued native notifications in the order the core reported them: a start and a stop inside one tick
+    // both fire. The world update calls this (once per tick).
+    size_t drainGameEvents() const;
+    // C7 fallback: one world tick of the polled game events. `active` reads the core's active event ids; it is called
+    // only while a handler for GAME_EVENT_START (34) or GAME_EVENT_STOP (35) is registered, so an idle server never
+    // touches the core's list, and never on a core where the native hook is active (exactly one path fires). The world
+    // state keeps the last list and diffs it (Engine::pollGameEvents). Returns events fired.
     size_t pollGameEvents(std::function<std::vector<uint32_t>()> const& active) const;
-    // TRIGGER_ON_TRIGGER (server 24): the area trigger ScriptName's OnTrigger on the map thread that handles
+    // C8 native: TRIGGER_ON_TRIGGER (server 24) from PlayerScript::OnAreaTrigger, for EVERY trigger a player enters,
+    // notify only (the hook is void). The forever_lua_areatrigger ScriptName is left to its own OnTrigger (see
+    // HookDispatch::ownsAreaTriggerScript) and is the only path that can skip the core's default. Leaving a trigger
+    // fires nothing (Eluna has no leave event). Fire-and-forget: the answer is dropped.
+    void areaTriggerNotify(std::optional<MapKey> scope, fl::EventValue player, uint32_t triggerId) const;
+    // C8 interim (ScriptName forever_lua_areatrigger): TRIGGER_ON_TRIGGER on the map thread that handles
     // CMSG_AREA_TRIGGER. The fire is synchronous in the state that owns the handler, inside the player's map scope,
     // so the handler's true is the core's "handled": skip the default (quest credit, tavern rest, criteria).
     bool areaTrigger(std::optional<MapKey> scope, fl::EventValue player, uint32_t triggerId) const;
@@ -148,13 +161,9 @@ public:
     // Player::GetQuestStatus answers after the change.
     fl::EventResult questStatusChanged(std::optional<MapKey> scope, fl::EventValue player, uint32_t questId,
                                        uint32_t status) const;
-    // QUEST_ABANDON (38) from the core's OnQuestStatusChange(Player*, Quest*, oldStatus, newStatus): the status went
-    // from a non-NONE one to NONE. The core reports a reward as REWARDED there, even when GetQuestStatus reads NONE
-    // afterwards (repeatable, daily and dungeon-finder quests are never marked rewarded server-side), so a reward is
-    // never taken for an abandon. A spell, a GM command or a script that removes a quest reads NONE and does fire:
-    // the documented approximation.
-    fl::EventResult questAbandoned(std::optional<MapKey> scope, fl::EventValue player, uint32_t questId,
-                                   uint32_t oldStatus, uint32_t newStatus) const;
+    // QUEST_ABANDON (38) from the core's PlayerScript::OnQuestAbandon(Player*, uint32) (C5, 0.1.41): the real
+    // quest-log abandon only, never a reward and never a quest the core removes itself.
+    fl::EventResult questAbandoned(std::optional<MapKey> scope, fl::EventValue player, uint32_t questId) const;
 
     // ---- items ----
     // ITEM USE (2) then the item gossip HELLO (1). True = cancel the spell cast (the item event returned false, or the

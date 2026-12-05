@@ -293,4 +293,30 @@ bool HookDispatch::itemUse(std::optional<MapKey> scope, uint32_t entry, EventVal
         return false;
     return _router.itemUse(scope, entry, std::move(player), std::move(item), std::move(target));
 }
+
+EventResult HookDispatch::questAbandoned(std::optional<MapKey> scope, EventValue player, uint32_t questId) const
+{
+    if (!has(fl::CoreHook::QuestAbandon))
+        return EventResult();
+    return _router.questAbandoned(scope, std::move(player), questId);
+}
+
+void HookDispatch::areaTrigger(std::optional<MapKey> scope, EventValue player, uint32_t triggerId) const
+{
+    if (!has(fl::CoreHook::AreaTrigger))
+        return;
+    _router.areaTriggerNotify(scope, std::move(player), triggerId);
+}
+
+bool HookDispatch::ownsAreaTriggerScript(std::string_view name)
+{
+    return name == "forever_lua_areatrigger";
+}
+
+void HookDispatch::gameEvent(uint32_t id, bool started) const
+{
+    if (!has(fl::CoreHook::GameEvents))
+        return;
+    _router.gameEvent(id, started);
+}
 }  // namespace flh

@@ -2,9 +2,9 @@
 
 What an Eluna-style script can call in TortuLua, and every documented Eluna name it cannot. The engine side is read from the registration code itself (`src/engine/elu/*.cpp`, `src/engine/EluAlias.cpp`), the documented side from `docs/coverage/eluna-documented-api.json` (Eluna's published documentation plus the maintainers' API specification, sections 2-4 and 7). Regenerate with `tools/coverage/gen_coverage.py --write`; `tools/coverage/gen_coverage.py --check` fails when the engine registers a name this file does not list.
 
-Status is computed for the pinned core **with** the C1-C4 core hooks (ForeverCore 0.1.40, detection mask 127): those events fire globally, without the ScriptName interim path. An event whose notification still needs a hook the core lacks registers and logs `needs core hook Cn` once; `Requires` names that hook. C5-C14 have no core hook on this pin, with one exception: C11's CREATURE_CREATE and GAMEOBJECT_CREATE on dungeon and raid maps are forwarded from the C1/C2 add hooks.
+Status is computed for the pinned core **with** the C1-C4 core hooks plus the single 0.1.41 hooks C5 (quest abandon), C7 (game events) and C8 (area trigger) — ForeverCore 0.1.41, detection mask 1023: those events fire globally, without the ScriptName interim path. An event whose notification still needs a hook the core lacks registers and logs `needs core hook Cn` once; `Requires` names that hook. The other C5-C14 hooks have no core hook on this pin, with one exception: C11's CREATURE_CREATE and GAMEOBJECT_CREATE on dungeon and raid maps are forwarded from the C1/C2 add hooks. On an older core (0.1.40: mask 127) the three events keep their documented fallback: server 24 the forever_lua_areatrigger ScriptName, 34/35 the once-per-tick poll, and player 38 becomes a `needs core hook C5` stub.
 
-Status legend: **implemented** = registered and works; **implemented (approximation)** = registered and fires through a derived path, with the limits named in the Note (a once-per-tick poll of the game-event list, an area trigger ScriptName, a quest status that reads NONE); **stub** = the call or the registration raises the documented error (`not available on Classic 1.60`, `not available on this core`, `needs core hook Cn`); **missing** = documented and not in the engine; **extra** = in the engine and not in the documented API (our extensions, the Lua sandbox).
+Status legend: **implemented** = registered and works; **implemented (approximation)** = registered and fires through a derived path, with the limits named in the Note (an area trigger ScriptName, a once-per-tick poll of the game-event list; both only on a core without the 0.1.41 hook); **stub** = the call or the registration raises the documented error (`not available on Classic 1.60`, `not available on this core`, `needs core hook Cn`); **missing** = documented and not in the engine; **extra** = in the engine and not in the documented API (our extensions, the Lua sandbox).
 
 ## Summary
 
@@ -1445,7 +1445,7 @@ Note: implemented, but unreachable from scripts until core spell hooks exist.
 | 21 | MAP_PLAYER_ENTER | MAP_PLAYER_ENTER | implemented |  | world (continent) maps only; dungeons and raids need C11 |
 | 22 | MAP_PLAYER_LEAVE | MAP_PLAYER_LEAVE | implemented |  | world (continent) maps only; dungeons and raids need C11 |
 | 23 | MAP_UPDATE | MAP_UPDATE | implemented |  | world (continent) maps only; dungeons and raids need C11 |
-| 24 | TRIGGER_ON_TRIGGER | TRIGGER_ON_TRIGGER | implemented |  | interim: the core's ScriptName forever_lua_areatrigger |
+| 24 | TRIGGER_ON_TRIGGER | TRIGGER_ON_TRIGGER | implemented |  | 0.1.41: every trigger entered, notify only (OnAreaTrigger); the forever_lua_areatrigger ScriptName can skip the core's default |
 | 25 | WEATHER_CHANGE | WEATHER_CHANGE | implemented |  |  |
 | 26 | AUCTION_ADD | AUCTION_ADD | implemented |  |  |
 | 27 | AUCTION_REMOVE | AUCTION_REMOVE | implemented |  |  |
@@ -1455,8 +1455,8 @@ Note: implemented, but unreachable from scripts until core spell hooks exist.
 | 31 | DELETE_CREATURE | DELETE_CREATURE | implemented |  |  |
 | 32 | DELETE_GAMEOBJECT | DELETE_GAMEOBJECT | implemented |  |  |
 | 33 | LUA_STATE_OPEN | LUA_STATE_OPEN | implemented |  |  |
-| 34 | GAME_EVENT_START | GAME_EVENT_START | implemented (approximation) |  | approximation: polled once per world tick |
-| 35 | GAME_EVENT_STOP | GAME_EVENT_STOP | implemented (approximation) |  | approximation: polled once per world tick |
+| 34 | GAME_EVENT_START | GAME_EVENT_START | implemented |  | 0.1.41: OnGameEventStart, queued to the next world update; without the hook, polled once per tick |
+| 35 | GAME_EVENT_STOP | GAME_EVENT_STOP | implemented |  | 0.1.41: OnGameEventStop, queued to the next world update; without the hook, polled once per tick |
 ### Events: player
 
 | id | Documented name | Registered name | Status | Requires | Note |
@@ -1498,7 +1498,7 @@ Note: implemented, but unreachable from scripts until core spell hooks exist.
 | 35 | REPOP | REPOP | implemented |  |  |
 | 36 | RESURRECT | RESURRECT | **stub** | C5 | stub: needs core hook C5 |
 | 37 | LOOT_MONEY | LOOT_MONEY | **stub** | C5 | stub: needs core hook C5 |
-| 38 | QUEST_ABANDON | QUEST_ABANDON | implemented (approximation) |  | approximation: status NONE after a change; also fires for a quest a spell or script removes |
+| 38 | QUEST_ABANDON | QUEST_ABANDON | implemented |  | 0.1.41: the core's quest-log abandon only (no reward, no core removal); older cores need C5 |
 | 39 | LEARN_TALENTS | LEARN_TALENTS | **stub** | C5 | stub: needs core hook C5 |
 | 40 | ENVIRONMENTAL_DEATH | ENVIRONMENTAL_DEATH | **stub** | C5 | stub: needs core hook C5 |
 | 41 | TRADE_ACCEPT | TRADE_ACCEPT | **stub** | C5 | stub: needs core hook C5 |
@@ -1729,5 +1729,5 @@ The documentation pages list event names without numeric ids; the maintainers' A
 
 * Globals: `set(L, "Name", fl::safe<fn>)` in `registerGlobals`/`registerGameGlobals`, the `ForeverData` table of `registerForeverData`, and `print`/`require` of `registerCommon`.
 * Class methods: the `luaL_Reg` tables passed to `addMethods` (plus `Corpse`, `BattleGround`, the `Map` methods of `registerBattleGroundMethods`, `Aura` where the engine has it) and the section 7 stubs of `addStubMethod` and the core stubs of `addCoreStubMethod`; inheritance from the `createClass` calls.
-* Events: the `SpecRow` tables of `EluAlias.cpp`, joined to the families by `eluEventSpec`; the hook note comes from `hookGapFor`, the derived-path note from `approximationNoteFor` and the Classic-era note from `classicStubFor` (`EluCommon.cpp`), evaluated for the pinned core (ForeverCore 0.1.40: C1-C4 present, C5-C14 absent except the C11 create events forwarded from C1/C2).
+* Events: the `SpecRow` tables of `EluAlias.cpp`, joined to the families by `eluEventSpec`; the hook note comes from `hookGapFor`, the derived-path note from `approximationNoteFor` and the Classic-era note from `classicStubFor` (`EluCommon.cpp`), evaluated for the pinned core (ForeverCore 0.1.41: C1-C4, the C5 quest-abandon hook, C7 game events and C8 area trigger present; the other C5-C14 absent except the C11 create events forwarded from C1/C2).
 * Stub detection: the registered C++ function (or the single function it only forwards to) raises `not available on Classic 1.60`, `needs core hook Cn` or `not available on this server`; a name registered with `addCoreStubMethod` or raising `not available on this core` is a core stub.

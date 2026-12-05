@@ -5180,8 +5180,8 @@
    "24": {
     "status": "implemented",
     "name": "TRIGGER_ON_TRIGGER",
-    "note": "interim: the core's ScriptName forever_lua_areatrigger",
-    "requires": null
+    "requires": null,
+    "note": "0.1.41: every trigger entered, notify only (OnAreaTrigger); the forever_lua_areatrigger ScriptName can skip the core's default"
    },
    "25": {
     "status": "implemented",
@@ -5229,16 +5229,16 @@
     "requires": null
    },
    "34": {
-    "status": "approximation",
+    "status": "implemented",
     "name": "GAME_EVENT_START",
-    "note": "approximation: polled once per world tick",
-    "requires": null
+    "requires": null,
+    "note": "0.1.41: OnGameEventStart, queued to the next world update; without the hook, polled once per tick"
    },
    "35": {
-    "status": "approximation",
+    "status": "implemented",
     "name": "GAME_EVENT_STOP",
-    "note": "approximation: polled once per world tick",
-    "requires": null
+    "requires": null,
+    "note": "0.1.41: OnGameEventStop, queued to the next world update; without the hook, polled once per tick"
    }
   },
   "player": {
@@ -5440,10 +5440,10 @@
     "requires": "C5"
    },
    "38": {
-    "status": "approximation",
+    "status": "implemented",
     "name": "QUEST_ABANDON",
-    "note": "approximation: status NONE after a change; also fires for a quest a spell or script removes",
-    "requires": null
+    "requires": null,
+    "note": "0.1.41: the core's quest-log abandon only (no reward, no core removal); older cores need C5"
    },
    "39": {
     "status": "stub",
