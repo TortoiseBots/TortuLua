@@ -35,6 +35,11 @@
 #include <string>
 #include <vector>
 
+// The whole adapter is 0.1.41-only: GlobalSpellScriptLoader (and the SpellScript/AuraScript hook surface this code
+// overrides) does not exist on 0.1.40, so a core without the loader must see this file as an empty one, with the same
+// AddSC entry point (a no-op). Detection already compiles the loader call out; this guard keeps the definitions from
+// breaking the build of an older core.
+#if FL_CORE_HOOK_SPELL_SCRIPTS
 namespace
 {
 using fl::EluKind;
@@ -690,6 +695,7 @@ public:
     }
 };
 }  // namespace
+#endif   // FL_CORE_HOOK_SPELL_SCRIPTS
 
 void AddSC_forever_lua_spell_scripts()
 {
