@@ -76,8 +76,11 @@ a `RegisterSpellEvent` that runs only inside a map-only branch is therefore not 
 C11 adds `LOAD` (2) and `CHECK_ENCOUNTER` (7) for the Map and Instance families: `RegisterMapEvent(map_id, 2|7, fn)`
 (instance maps) and `RegisterInstanceEvent(instance_id, 2|7, fn)`. `LOAD` is queued from the core's create call and runs
 in the world update; its `instance_data` argument is the instance save payload string, or `nil` for a fresh instance.
-`CHECK_ENCOUNTER` answers at once and returns `true` only when a handler returned `true`; a `false` (or no handler) keeps
-the core's own answer. Instance `INITIALIZE`/`UPDATE`/`PLAYER_ENTER` still need `InstanceScript` forwarding.
+`CHECK_ENCOUNTER` returns `true` only when a handler returned `true`; a `false` (or no handler) keeps the core's own
+answer. The core may ask from any thread (instance entry, a spell check), so the hook itself never runs Lua: the world
+update runs the handler with the maps idle and publishes its answer per instance, and the hook reads it. The first ask of
+an instance therefore reports `false`, and later asks the answer of the last world update (one update of lag). Instance
+`INITIALIZE`/`UPDATE`/`PLAYER_ENTER` still need `InstanceScript` forwarding.
 
 Chat is not a hook-gated family: `PlayerScript::OnChat` exists in both supported cores, so player `CHAT`/`WHISPER`/`GROUP_CHAT`/`GUILD_CHAT`/`CHANNEL_CHAT` fire everywhere and a changed message is written back. The hook is void, so a returned `false` cannot block a message (the engine logs that gap once). With C1/C2 on 0.1.40, dungeon and raid maps also get the Map/Instance `CREATURE_CREATE` and `GAMEOBJECT_CREATE` events (and `RegisterInstanceEvent(instance_id, 5|6, fn)`), forwarded from the add hooks; 0.1.41 adds `LOAD` and `CHECK_ENCOUNTER` as described above, while an instance map's `INITIALIZE`/`UPDATE`/`PLAYER_ENTER` still need C11 forwarding.
 

@@ -78,6 +78,11 @@ public:
     // The cheap gate of one map callback (M1): the Map/Instance families are asked in that map's own state (where a
     // map-only RegisterMapEvent lives), the server event in the world state.
     bool listeningMap(uint32_t mapId, uint32_t instanceId, bool instanced, uint32_t event, uint32_t serverEvent) const;
+    // A map callback from a context that is NOT the map's own thread (the world update, with the maps idle): it opens NO
+    // MapScope, so a handler can only resolve objects the access rules let the world thread touch. The Map and Instance
+    // families only. C11's CHECK_ENCOUNTER uses it: the hook may not run Lua, so the world update runs the handler here.
+    fl::EventResult mapEventNoScope(uint32_t mapId, uint32_t instanceId, uint32_t event,
+                                    std::vector<fl::EventValue> args) const;
 
     // ---- map creation (E4/E5 final check: the core holds its exclusive map lock while it creates a map) ----
     // Queues one event of a map that is still being created (CreationQueue); no Lua runs. `subject`: the creature or game

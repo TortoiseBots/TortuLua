@@ -2,6 +2,7 @@
 
 #include "engine/Text.h"
 #include "Commands.h"
+#include "CoreHooks.h"
 #include "CreationQueue.h"
 #include "EluRouter.h"
 #include "HookQueue.h"
@@ -217,6 +218,26 @@ bool awaitingFirstUpdate(uint32_t mapId, uint32_t instanceId)
 bool mapOwnsState(uint32_t mapId, uint32_t instanceId)
 {
     return g_states && g_states->ownsMapState(static_cast<int32_t>(mapId), instanceId);
+}
+
+size_t refreshInstanceEncounters()
+{
+    // The world update after setMapsIdle(true): no map thread runs, so a CHECK handler here may resolve objects of any
+    // map (the access rules allow it) and every change it asks for is queued as usual. No MapScope is opened: the
+    // instance's own map thread is not this thread, and the handlers must not be told that it is.
+    static HookDispatch const dispatch(&eventEngine);
+    size_t kept = 0;
+    for (MapKey const& key : instanceEncounters().watching())
+    {
+        Map* const map = sMapMgr ? sMapMgr->FindMap(key.map, key.instance) : nullptr;
+        if (!map || !dispatch.refreshInstanceEncounter(key.map, key.instance))
+        {
+            instanceEncounters().drop(key);   // destroyed, or nobody listens to CHECK_ENCOUNTER any more
+            continue;
+        }
+        ++kept;
+    }
+    return kept;
 }
 
 size_t drainMapHooks(uint32_t mapId, uint32_t instanceId)

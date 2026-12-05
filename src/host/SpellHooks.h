@@ -33,6 +33,13 @@ struct SpellTargets
 SpellTargets spellTargetsOnMap(std::vector<fl::EventValue> const& items, std::optional<MapKey> spellMap,
                                std::function<std::optional<MapKey>(fl::HandleData const&)> const& resolve);
 
+// The use-time second pass over the kept list of an area-target handler: the handler ran between the first pass and the
+// build of the final list, so a player may have changed map (or an object left the world) in between. Each handle is
+// resolved again and dropped when the object is no longer on `spellMap`; `resolve` has spellTargetsOnMap's contract and
+// answers the object's map now (nothing when it is gone). Without a spell map nothing survives.
+SpellTargets recheckTargets(std::vector<fl::HandleData> const& kept, std::optional<MapKey> spellMap,
+                            std::function<std::optional<MapKey>(fl::HandleData const&)> const& resolve);
+
 // The core's TargetHook::CheckEffect selection-category rule, as plain values: a target-select handler is only bound to
 // a hook the core accepts, or SpellScript::_Validate logs an error for it on every cast.
 enum class TargetCategory : uint8_t

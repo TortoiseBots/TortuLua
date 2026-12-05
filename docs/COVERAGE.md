@@ -141,7 +141,7 @@ Test-mode only: 19 names in 8 toolkit tables (`Event`, `Timer`, `Cmd`, `World`, 
 | `RegisterGameObjectGossipEvent` | implemented |  |
 | `RegisterGroupEvent` | implemented |  |
 | `RegisterGuildEvent` | implemented |  |
-| `RegisterInstanceEvent` | implemented | CREATURE_CREATE (5) and GAMEOBJECT_CREATE (6) come from the C1/C2 hooks (0.1.40), LOAD (2) and CHECK_ENCOUNTER (7) from WorldScript's instance hooks (0.1.41); INITIALIZE (1), UPDATE (3) and PLAYER_ENTER (4) still need InstanceScript forwarding. An instance id is the core's runtime id and is reused, including by a later run of the same dungeon, so a handler that keeps per-run state re-registers for each run and clears it (ClearInstanceEvents) when the run ends |
+| `RegisterInstanceEvent` | implemented | CREATURE_CREATE (5) and GAMEOBJECT_CREATE (6) come from the C1/C2 hooks (0.1.40), LOAD (2) and CHECK_ENCOUNTER (7) from WorldScript's instance hooks (0.1.41); INITIALIZE (1), UPDATE (3) and PLAYER_ENTER (4) still need InstanceScript forwarding. CHECK_ENCOUNTER is published by the world update, not run in the hook (the core asks from any thread): the first ask of an instance reports false and later asks the answer of the last world update. An instance id is the core's runtime id and is reused, including by a later run of the same dungeon, so a handler that keeps per-run state re-registers for each run and clears it (ClearInstanceEvents) when the run ends |
 | `RegisterItemEvent` | implemented |  |
 | `RegisterItemGossipEvent` | implemented |  |
 | `RegisterMapEvent` | implemented |  |
@@ -1633,7 +1633,7 @@ Note: reachable from a spell event handler when built against ForeverCore 0.1.41
 | 4 | PLAYER_ENTER | PLAYER_ENTER | implemented |  |  |
 | 5 | CREATURE_CREATE | CREATURE_CREATE | implemented |  | dungeon and raid maps only (C11): the C1 add hook forwards it; registering it for a world map raises |
 | 6 | GAMEOBJECT_CREATE | GAMEOBJECT_CREATE | implemented |  | dungeon and raid maps only (C11): the C2 add hook forwards it; registering it for a world map raises |
-| 7 | CHECK_ENCOUNTER | CHECK_ENCOUNTER | implemented |  | implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39 and 0.1.40; dungeon and raid maps only (C11 CHECK_ENCOUNTER): a world map registration is accepted but never fires |
+| 7 | CHECK_ENCOUNTER | CHECK_ENCOUNTER | implemented |  | implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39 and 0.1.40; dungeon and raid maps only (C11 CHECK_ENCOUNTER): a world map registration is accepted but never fires; the hook never runs Lua on the asking thread, it answers the value the world update published from the handler one update earlier (the first ask of an instance reports false) |
 ### Events: instance
 
 | id | Documented name | Registered name | Status | Requires | Note |

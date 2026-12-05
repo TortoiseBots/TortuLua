@@ -44,6 +44,38 @@ SpellTargets spellTargetsOnMap(std::vector<EventValue> const& items, std::option
     return out;
 }
 
+SpellTargets recheckTargets(std::vector<fl::HandleData> const& kept, std::optional<MapKey> spellMap,
+                            std::function<std::optional<MapKey>(fl::HandleData const&)> const& resolve)
+{
+    SpellTargets out;
+    if (!spellMap)
+    {
+        out.dropped = kept.size();
+        return out;
+    }
+    out.kept.reserve(kept.size());
+    for (fl::HandleData const& handle : kept)
+    {
+        // A creature, game object or corpse name the map it lives on; only a player (or a player-owned handle) can have
+        // left the spell's map while the handler ran. A non-player handle of another map never got this far, but the check
+        // is kept so this function is safe on any list.
+        if (handle.kind != fl::ObjKind::Player &&
+            (handle.mapId != spellMap->map || handle.instanceId != spellMap->instance))
+        {
+            ++out.dropped;
+            continue;
+        }
+        std::optional<MapKey> const now = resolve ? resolve(handle) : std::nullopt;
+        if (!now || *now != *spellMap)
+        {
+            ++out.dropped;
+            continue;
+        }
+        out.kept.push_back(handle);
+    }
+    return out;
+}
+
 bool targetHookFits(TargetCategory category, TargetObject object, TargetReference reference, TargetHookKind kind)
 {
     bool const area = kind == TargetHookKind::Area;

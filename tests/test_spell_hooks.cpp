@@ -9,8 +9,11 @@
 #include "engine/StateSet.h"
 
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <future>
 #include <limits>
+#include <mutex>
 #include <optional>
 #include <thread>
 
@@ -44,6 +47,7 @@ struct SpellRig : Rig
     {
         flh::hookQueue().clear();
         flh::creationQueue().clear();
+        flh::instanceEncounters().clear();
     }
 };
 
@@ -185,6 +189,35 @@ TEST_CASE("C14: a target list keeps only live objects of the spell's own map ins
     flh::SpellTargets const none = flh::spellTargetsOnMap(items, std::nullopt, resolve);
     CHECK(none.kept.empty());
     CHECK(none.dropped == items.size());
+}
+
+TEST_CASE("C14: the final area-target list re-checks the map after the handler ran (a player may have moved)")
+{
+    fl::HandleData const stayed = FakeHost::creature(1, 4, 7);
+    fl::HandleData const player = FakeHost::player(2, 4, 7);
+    fl::HandleData const gone = FakeHost::creature(3, 4, 7);
+    // The handler ran between the two checks: the player was teleported to another instance of the same map.
+    auto current = [&](fl::HandleData const& h) -> std::optional<flh::MapKey> {
+        if (h == player)
+            return flh::MapKey{4, 8};
+        if (h == gone)
+            return std::nullopt;   // despawned while the handler ran
+        return flh::MapKey{h.mapId, h.instanceId};
+    };
+    flh::SpellTargets const live = flh::recheckTargets({stayed, player, gone}, flh::MapKey{4, 7}, current);
+    REQUIRE(live.kept.size() == 1);
+    CHECK(live.kept[0] == stayed);
+    CHECK(live.dropped == 2);
+    // A spell whose caster left the world has no map: nothing survives, whatever the handles say.
+    flh::SpellTargets const none = flh::recheckTargets({stayed}, std::nullopt, current);
+    CHECK(none.kept.empty());
+    CHECK(none.dropped == 1);
+    // A non-player handle of another map never gets here, but the check is safe on any list.
+    fl::HandleData const foreign = FakeHost::creature(4, 5, 7);
+    flh::SpellTargets const mixed = flh::recheckTargets({foreign, stayed}, flh::MapKey{4, 7}, current);
+    REQUIRE(mixed.kept.size() == 1);
+    CHECK(mixed.kept[0] == stayed);
+    CHECK(mixed.dropped == 1);
 }
 
 TEST_CASE("C14: a foreign-map target handle never reaches the resolver")
@@ -344,7 +377,7 @@ TEST_CASE("C9: the dummy effect reaches the creature, game object and item famil
     CHECK_FALSE(rig.dispatch.anyDummy());
 }
 
-TEST_CASE("C11: instance LOAD queues the save payload for the map and instance families; CHECK_ENCOUNTER answers now")
+TEST_CASE("C11: instance LOAD queues the save payload; CHECK_ENCOUNTER answers what the world update published")
 {
     SpellRig rig(kInstance);
     flh::HookDispatch hooks([&rig](fl::EluKind, std::optional<flh::MapKey>) { return unowned(rig.e()); });
@@ -367,16 +400,72 @@ TEST_CASE("C11: instance LOAD queues the save payload for the map and instance f
     rig.router.drainHooks(flh::MapKey{30, 6});
     CHECK(rig.ok("return table.concat(log, ',')") == "map2:nil:6");
 
-    // CHECK_ENCOUNTER: default false (the core's own answer stays), a handler returning true says yes.
+    // CHECK_ENCOUNTER never runs Lua in the hook: the first ask only marks the instance, and the answer of the world
+    // update (refreshInstanceEncounter, called from the world tick) is what every later ask reads.
+    rig.ok("log = {}");
+    CHECK_FALSE(hooks.instanceEncounter(30, 5));   // nothing published yet: the core's own answer stays
+    CHECK(rig.ok("return #log") == "0");           // the hook ran no handler
+    rig.ok("RegisterMapEvent(30, 7, function(e, data, m) log[#log+1] = 'check' return true end)");
+    CHECK_FALSE(hooks.instanceEncounter(30, 5));   // still the published value: one update of lag
+    CHECK(rig.ok("return #log") == "0");
+    CHECK(flh::instanceEncounters().anyWatching());   // the ask marked the instance for the update
+    CHECK(hooks.refreshInstanceEncounter(30, 5));     // the world update runs the handler
+    CHECK(rig.ok("return #log") == "1");
+    CHECK(hooks.instanceEncounter(30, 5));
+    // The instance family is keyed by the instance id; a handler that turns false clears the published answer.
+    rig.ok("ClearMapEvents(30, 7)");
+    rig.ok("RegisterInstanceEvent(5, 7, function(e, data, m) return false end)");
+    CHECK(hooks.refreshInstanceEncounter(30, 5));
     CHECK_FALSE(hooks.instanceEncounter(30, 5));
-    rig.ok("RegisterMapEvent(30, 7, function(e, data, m) return true end)");
-    CHECK(hooks.instanceEncounter(30, 5));
-    // The instance family is keyed by the instance id.
-    rig.ok("ClearMapEvents(30, 7)")
-        ;
-    rig.ok("RegisterInstanceEvent(5, 7, function(e, data, m) return true end)");
-    CHECK(hooks.instanceEncounter(30, 5));
     CHECK_FALSE(hooks.instanceEncounter(30, 6));
+    // Nobody listens any more: the update forgets the instance instead of publishing a stale answer.
+    rig.ok("ClearInstanceEvents(5, 7)");
+    CHECK_FALSE(hooks.refreshInstanceEncounter(30, 5));
+    CHECK_FALSE(hooks.instanceEncounter(30, 5));
+}
+
+TEST_CASE("C11: CHECK_ENCOUNTER answers while another thread holds the Lua lock")
+{
+    SpellRig rig(kInstance);
+    flh::HookDispatch hooks([&rig](fl::EluKind, std::optional<flh::MapKey>) { return unowned(rig.e()); });
+    rig.host.instancedMaps.insert(30);
+
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool inside = false, release = false;
+    rig.host.onGameCall = [&](fl::HandleData const&, std::string const& op, std::vector<fl::EventValue> const&,
+                              std::vector<fl::EventValue>& out) {
+        if (op != "object.getScale")
+            return false;
+        std::unique_lock<std::mutex> lock(mutex);
+        inside = true;
+        cv.notify_all();
+        cv.wait(lock, [&] { return release; });
+        out.clear();
+        return true;
+    };
+    fl::HandleData const player = FakeHost::player(3, 30, 5);
+    rig.host.add(player, fl::ObjectInfo());
+    rig.ok("RegisterPlayerEvent(3, function(ev, p) p:GetScale() end)");
+    std::thread runner([&] {
+        flh::MapScope scope(30, 5);   // a map thread of the instance
+        rig.e().emitEluna(fl::EluKind::Player, 0, 3, {fl::EventValue(player)});
+    });
+    {
+        std::unique_lock<std::mutex> lock(mutex);
+        cv.wait(lock, [&] { return inside; });
+    }
+    // The handler holds the Lua lock and is stuck. The hook must still answer at once: it only reads the published value.
+    auto answer = std::async(std::launch::async, [&] { return hooks.instanceEncounter(30, 5); });
+    bool const ready = answer.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        release = true;
+    }
+    cv.notify_all();
+    runner.join();
+    REQUIRE(ready);
+    CHECK_FALSE(answer.get());
 }
 
 TEST_CASE("C11: without the instance hooks a LOAD/CHECK event is refused at registration")

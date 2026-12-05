@@ -1110,7 +1110,9 @@ public:
         hooks().instanceLoaded(map->GetId(), map->GetInstanceId(), data);
     }
     // The core asks whether an encounter is running; true = yes. The answer ORs with the instance script's own state, so
-    // a false (no handler, or no handler said true) keeps the core's behaviour exactly.
+    // a false (no handler, or no handler said true) keeps the core's behaviour exactly. The core may ask from any thread
+    // (instance entry, a spell check), so this only reads the answer the world update published; no Lua runs here and no
+    // MapScope claims the asking thread owns the map.
     bool OnInstanceEncounterCheck(InstanceMap* map) override
     {
         return map && hooks().instanceEncounter(map->GetId(), map->GetInstanceId());

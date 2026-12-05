@@ -61,6 +61,55 @@ bool ownsNotifyEvents(std::string_view scriptName, bool gameObject)
     return scriptName == (gameObject ? "forever_lua_gameobject" : "forever_lua");
 }
 
+InstanceEncounterStates& instanceEncounters()
+{
+    static InstanceEncounterStates store;
+    return store;
+}
+
+bool InstanceEncounterStates::noteAsked(MapKey key)
+{
+    std::lock_guard<std::mutex> lock(_mutex);
+    // One short lookup under this store's mutex (the per-instance value is an atomic): the world update's Lua calls run
+    // outside this lock, and no Lua lock is ever taken here.
+    return _states.try_emplace(std::make_pair(key.map, key.instance), false).first->second.load(std::memory_order_relaxed);
+}
+
+std::vector<MapKey> InstanceEncounterStates::watching() const
+{
+    std::lock_guard<std::mutex> lock(_mutex);
+    std::vector<MapKey> out;
+    out.reserve(_states.size());
+    for (auto const& entry : _states)
+        out.push_back(MapKey{entry.first.first, entry.first.second});
+    return out;
+}
+
+bool InstanceEncounterStates::anyWatching() const
+{
+    std::lock_guard<std::mutex> lock(_mutex);
+    return !_states.empty();
+}
+
+void InstanceEncounterStates::publish(MapKey key, bool inProgress)
+{
+    std::lock_guard<std::mutex> lock(_mutex);
+    _states.try_emplace(std::make_pair(key.map, key.instance), false).first->second.store(inProgress,
+                                                                                          std::memory_order_relaxed);
+}
+
+void InstanceEncounterStates::drop(MapKey key)
+{
+    std::lock_guard<std::mutex> lock(_mutex);
+    _states.erase(std::make_pair(key.map, key.instance));
+}
+
+void InstanceEncounterStates::clear()
+{
+    std::lock_guard<std::mutex> lock(_mutex);
+    _states.clear();
+}
+
 // The Map argument of a map event (docs: Map object), built from the queued key: the hook has no Map pointer to keep.
 fl::HandleData mapArgument(MapKey const& key)
 {
@@ -341,11 +390,21 @@ bool HookDispatch::instanceEncounter(uint32_t mapId, uint32_t instanceId) const
 {
     if (!has(fl::CoreHook::InstanceHooks))
         return false;
+    // No Lua, no MapScope, no Lua lock: the hook may run on any thread the core asks from, so it answers with what the
+    // world update published and asks that update to keep evaluating this instance (one update of lag).
+    return instanceEncounters().noteAsked(MapKey{mapId, instanceId});
+}
+
+bool HookDispatch::refreshInstanceEncounter(uint32_t mapId, uint32_t instanceId) const
+{
+    if (!has(fl::CoreHook::InstanceHooks))
+        return false;
     MapKey const key{mapId, instanceId};
+    // docs: (event, instance_data, map); true = the encounter is in progress. Only a listener needs an evaluation.
     if (!_router.listeningMap(mapId, instanceId, true, 7, 0))
         return false;
-    // docs: (event, instance_data, map); true = the encounter is in progress. CHECK_ENCOUNTER must answer now, so it is
-    // the one hook event that does not wait for a drain. The core ORs this with the instance script's own answer.
-    return _router.mapEvent(mapId, instanceId, true, 7, 0, {EventValue(), mapArgument(key)}).handled;
+    bool const inProgress = _router.mapEventNoScope(mapId, instanceId, 7, {EventValue(), mapArgument(key)}).handled;
+    instanceEncounters().publish(key, inProgress);
+    return true;
 }
 }  // namespace flh

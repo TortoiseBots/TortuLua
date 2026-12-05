@@ -292,7 +292,7 @@ MapEvents = {
     CREATURE_CREATE = 5,
     ---dungeon and raid maps only (C11): the C2 add hook forwards it; registering it for a world map raises
     GAMEOBJECT_CREATE = 6,
-    ---implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39 and 0.1.40; dungeon and raid maps only (C11 CHECK_ENCOUNTER): a world map registration is accepted but never fires
+    ---implemented when built against ForeverCore 0.1.41 (detected at configure time); compiles out on 0.1.39 and 0.1.40; dungeon and raid maps only (C11 CHECK_ENCOUNTER): a world map registration is accepted but never fires; the hook never runs Lua on the asking thread, it answers the value the world update published from the handler one update earlier (the first ask of an instance reports false)
     CHECK_ENCOUNTER = 7,
 }
 

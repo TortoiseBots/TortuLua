@@ -8,12 +8,16 @@
 #include "EluRouter.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace flh
@@ -46,6 +50,38 @@ LuaCommandClaim claimLuaCommand(std::vector<fl::Engine::LuaCommand> const& comma
 // so the core hook adapters skip them and nothing fires twice. Every other ScriptName (a C++ boss, npc_guard_generic)
 // keeps its AI and still gets the hook events. Names are compared exactly, case-sensitively, as ObjectMgr stores them.
 bool ownsNotifyEvents(std::string_view scriptName, bool gameObject);
+
+// C11 CHECK_ENCOUNTER's published answer. The core calls OnInstanceEncounterCheck on whatever thread asks (instance
+// entry, a spell check) and the answer must be ready then. Running Lua there would hand that thread the map's objects and
+// take the map state's Lua lock on a thread that is not the map's. So the hook only reads a value the module published:
+// the world update, where no map thread runs and the maps are idle, runs the registered CHECK handlers of every instance
+// the hook has asked about and stores their answer per instance. The hook's own reads and writes are two atomic-like
+// operations under this store's small mutex; the Lua handlers run outside it.
+//
+// One update of lag (COVERAGE documents it): the first ask of an instance reports false, every later ask the answer of
+// the last world update. A change (an encounter starts or ends) is therefore visible from the second ask that follows it
+// in the same world tick.
+class InstanceEncounterStates
+{
+public:
+    // The hook's whole interaction: record that `key` was asked (the world update keeps evaluating it from now on) and
+    // answer the last published value. False when nothing was published yet.
+    bool noteAsked(MapKey key);
+    // The world update: one snapshot of the instances it evaluates this tick.
+    std::vector<MapKey> watching() const;
+    bool anyWatching() const;
+    // The result of one instance's CHECK handlers (`handled`: a handler returned true).
+    void publish(MapKey key, bool inProgress);
+    // The instance is gone, or nobody listens to its CHECK event any more: forget it.
+    void drop(MapKey key);
+    void clear();   // tests
+
+private:
+    mutable std::mutex _mutex;
+    std::map<std::pair<uint32_t, uint32_t>, std::atomic<bool>> _states;
+};
+
+InstanceEncounterStates& instanceEncounters();
 
 // Where in its map's life a creature/game object hook runs. EVERY hook event is queued, never run inside the hook (the core
 // forbids a synchronous kill, despawn or combat end there; OnCreatureLeaveCombat can run inside the combat-end loop): the
@@ -133,9 +169,15 @@ public:
     // hands the raw save payload. No return value.
     void instanceLoaded(uint32_t mapId, uint32_t instanceId, std::optional<std::string> const& saveData) const;
     // C11: OnInstanceEncounterCheck. True = an encounter is running (a handler returned true); false leaves the core's
-    // answer (the instance script's own state, when there is one) untouched. Called on the thread that asks, so it never
-    // queues: a hook that waited for the next world update could not answer.
+    // answer (the instance script's own state, when there is one) untouched. Called on whatever thread asks (the world
+    // thread, a map thread, a spell check), so it never runs Lua, never opens a MapScope and never takes a Lua lock: it
+    // answers from the value the world update published (InstanceEncounterStates, one update of lag) and records the
+    // instance so that update keeps evaluating it.
     bool instanceEncounter(uint32_t mapId, uint32_t instanceId) const;
+    // C11: the world update (maps idle) recomputes one instance's published CHECK_ENCOUNTER answer. The CHECK handlers run
+    // without a MapScope, in the state the instance's events drain in; every change they ask for is queued as usual.
+    // False = nobody listens to CHECK_ENCOUNTER (or C11 is missing): the caller forgets the instance.
+    bool refreshInstanceEncounter(uint32_t mapId, uint32_t instanceId) const;
 
 private:
     bool has(fl::CoreHook hook) const;

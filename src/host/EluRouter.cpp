@@ -185,6 +185,24 @@ EventResult EluRouter::mapEvent(uint32_t mapId, uint32_t instanceId, bool instan
     return out;
 }
 
+EventResult EluRouter::mapEventNoScope(uint32_t mapId, uint32_t instanceId, uint32_t event,
+                                       std::vector<EventValue> args) const
+{
+    MapKey const key{mapId, instanceId};
+    // No MapScope: this is the world update, not the map's thread, and the handler must not see the map as its own.
+    std::shared_ptr<fl::Engine> e = engine(EluKind::Map, key);
+    if (!e)
+        return EventResult();
+    EventResult out = e->emitEluna(EluKind::Map, mapId, event, args);
+    EventResult byInstance = e->emitEluna(EluKind::Instance, instanceId, event, args);
+    out.calls += byInstance.calls;
+    out.handled = out.handled || byInstance.handled;
+    out.cancel = out.cancel || byInstance.cancel;
+    out.hasValue = out.hasValue || byInstance.hasValue;
+    out.value = out.hasValue ? out.value : byInstance.value;
+    return out;
+}
+
 EventResult EluRouter::playerGossipSelect(std::optional<MapKey> scope, uint32_t menuId, EventValue player,
                                           EventValue object, uint32_t sender, uint32_t intid,
                                           std::optional<std::string> const& code) const

@@ -3,7 +3,9 @@
 // must not invalidate the handles of a dispatch running in another map state on another thread (MapStates = 1 gives every
 // map its own thread and Lua state). A native hook also opens a scope (TransientScope): its objects die when the hook
 // returns, even when an outer handler is still running (a nested cast's stack ProcEventInfo must not outlive the cast).
-// Game-free, so the unit tests drive it with two threads and nested scopes.
+// Every thread keeps its own id list, so ending a call (takeThread) and closing a hook scope (popScope) walk only that
+// thread's ids: with a map thread per map, a full scan under the one mutex would make every Lua call wait behind the
+// longest list on the server. Game-free, so the unit tests drive it with two threads and nested scopes.
 #pragma once
 
 #include <cstdint>
@@ -27,6 +29,7 @@ public:
         auto const scope = _scopes.find(me);
         Entry entry{me, scope != _scopes.end() && !scope->second.empty() ? scope->second.back() : 0, object};
         _objects[id] = entry;
+        _owned[me].push_back(id);
         return id;
     }
     // The object of `id`, or null (the call that created it ended, or the id is not ours).
@@ -41,7 +44,9 @@ public:
     void own(uint32_t id)
     {
         std::lock_guard<std::mutex> lock(_mutex);
-        _objects.emplace(id, Entry{std::this_thread::get_id(), 0, nullptr});
+        std::thread::id const me = std::this_thread::get_id();
+        if (_objects.emplace(id, Entry{me, 0, nullptr}).second)
+            _owned[me].push_back(id);
     }
     // The owner of `id`, or nothing when it is not registered.
     std::optional<std::thread::id> owner(uint32_t id) const
@@ -52,22 +57,18 @@ public:
             return std::nullopt;
         return it->second.owner;
     }
-    // Erases and returns the ids the calling thread owns: the handles of the call that just ended.
+    // Erases and returns the ids the calling thread owns: the handles of the call that just ended. Only this thread's
+    // list is walked, never the ids of the other map threads.
     std::vector<uint32_t> takeThread()
     {
-        std::vector<uint32_t> mine;
-        std::thread::id const me = std::this_thread::get_id();
         std::lock_guard<std::mutex> lock(_mutex);
-        for (auto it = _objects.begin(); it != _objects.end();)
-        {
-            if (it->second.owner == me)
-            {
-                mine.push_back(it->first);
-                it = _objects.erase(it);
-            }
-            else
-                ++it;
-        }
+        auto owned = _owned.find(std::this_thread::get_id());
+        if (owned == _owned.end())
+            return {};
+        std::vector<uint32_t> mine = std::move(owned->second);
+        _owned.erase(owned);
+        for (uint32_t id : mine)
+            _objects.erase(id);
         return mine;
     }
     size_t size() const
@@ -89,12 +90,22 @@ public:
             return;
         uint32_t const scope = stack->second.back();
         stack->second.pop_back();
-        for (auto it = _objects.begin(); it != _objects.end();)
+        if (auto owned = _owned.find(me); owned != _owned.end())
         {
-            if (it->second.owner == me && it->second.scope == scope)
-                it = _objects.erase(it);
-            else
-                ++it;
+            // Only this thread's ids: another map thread's ids are untouchable from here and are never scanned.
+            std::vector<uint32_t> kept;
+            kept.reserve(owned->second.size());
+            for (uint32_t id : owned->second)
+            {
+                auto const object = _objects.find(id);
+                if (object != _objects.end() && object->second.scope == scope)
+                    _objects.erase(object);
+                else
+                    kept.push_back(id);
+            }
+            owned->second.swap(kept);
+            if (owned->second.empty())
+                _owned.erase(owned);
         }
         if (stack->second.empty())
             _scopes.erase(stack);
@@ -111,6 +122,7 @@ private:
     uint32_t _nextId = 1;
     uint32_t _nextScope = 1;
     std::map<std::thread::id, std::vector<uint32_t>> _scopes;
+    std::map<std::thread::id, std::vector<uint32_t>> _owned;   // the ids of each thread, in insertion order
     std::map<uint32_t, Entry> _objects;
 };
 

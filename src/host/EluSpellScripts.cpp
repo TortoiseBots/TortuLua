@@ -264,10 +264,16 @@ private:
                     return std::nullopt;
                 return flh::MapKey{mapId, instanceId};
             });
-        if (kept.dropped)
-            warnDroppedTargets("object area target list", kept.dropped);
+        // The handler ran in between: check every kept target again right before this map's thread uses it. A player may
+        // have changed map since the table was read (TOCTOU), and an object may have left the world.
+        std::optional<flh::MapKey> const here = spellScope(GetSpell());
+        flh::SpellTargets const live = flh::recheckTargets(
+            kept.kept, here,
+            [](fl::HandleData const& handle) -> std::optional<flh::MapKey> { return mapOf(flh::findObject(handle)); });
+        if (kept.dropped || live.dropped)
+            warnDroppedTargets("object area target list", kept.dropped + live.dropped);
         std::list<WorldObject*> out;
-        for (fl::HandleData const& handle : kept.kept)
+        for (fl::HandleData const& handle : live.kept)
             if (WorldObject* object = flh::findObject(handle))
                 out.push_back(object);
         targets = std::move(out);

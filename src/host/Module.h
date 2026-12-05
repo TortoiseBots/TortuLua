@@ -50,6 +50,10 @@ bool beginMapUpdate(uint32_t mapId, uint32_t instanceId);
 bool awaitingFirstUpdate(uint32_t mapId, uint32_t instanceId);
 // E6: the map has a state of its own (MapStates on): its own update drains the queued core-hook events, else the world update.
 bool mapOwnsState(uint32_t mapId, uint32_t instanceId);
+// C11: the world update, right after the maps went idle, recomputes the published CHECK_ENCOUNTER answer of every
+// instance the core hook has asked about (InstanceEncounterStates): no Lua runs in the hook itself. Returns how many
+// instances still have a listener.
+size_t refreshInstanceEncounters();
 // The map's own update: drains the queued core-hook events of this map when it owns a state (first thing after the creation
 // replay, on the map's thread, outside every core loop).
 size_t drainMapHooks(uint32_t mapId, uint32_t instanceId);

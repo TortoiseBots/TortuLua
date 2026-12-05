@@ -113,7 +113,9 @@ EVENT_NOTES = {
     ("player", 21): "a changed message is written back; a false return cannot block it (the core's OnChat hook is void)",
     ("player", 22): "a changed message is written back; a false return cannot block it (the core's OnChat hook is void)",
     ("map", 2): "dungeon and raid maps only (C11 LOAD): a world map registration is accepted but never fires",
-    ("map", 7): "dungeon and raid maps only (C11 CHECK_ENCOUNTER): a world map registration is accepted but never fires",
+    ("map", 7): "dungeon and raid maps only (C11 CHECK_ENCOUNTER): a world map registration is accepted but never "
+                "fires; the hook never runs Lua on the asking thread, it answers the value the world update published "
+                "from the handler one update earlier (the first ask of an instance reports false)",
     ("map", 5): "dungeon and raid maps only (C11): the C1 add hook forwards it; registering it for a world map raises",
     ("map", 6): "dungeon and raid maps only (C11): the C2 add hook forwards it; registering it for a world map raises",
     ("instance", 5): "dungeon and raid maps (C11) via the C1 add hook; the argument is the instance's own map",
@@ -194,10 +196,12 @@ GLOBAL_NOTES = {
                           "the adapter is compiled out on 0.1.39 and 0.1.40, where the registration stays a stub",
     "RegisterInstanceEvent": "CREATURE_CREATE (5) and GAMEOBJECT_CREATE (6) come from the C1/C2 hooks (0.1.40), LOAD "
                              "(2) and CHECK_ENCOUNTER (7) from WorldScript's instance hooks (0.1.41); INITIALIZE (1), "
-                             "UPDATE (3) and PLAYER_ENTER (4) still need InstanceScript forwarding. An instance id is "
-                             "the core's runtime id and is reused, including by a later run of the same dungeon, so a "
-                             "handler that keeps per-run state re-registers for each run and clears it "
-                             "(ClearInstanceEvents) when the run ends",
+                             "UPDATE (3) and PLAYER_ENTER (4) still need InstanceScript forwarding. CHECK_ENCOUNTER is "
+                             "published by the world update, not run in the hook (the core asks from any thread): the "
+                             "first ask of an instance reports false and later asks the answer of the last world update. "
+                             "An instance id is the core's runtime id and is reused, including by a later run of the "
+                             "same dungeon, so a handler that keeps per-run state re-registers for each run and clears "
+                             "it (ClearInstanceEvents) when the run ends",
 }
 
 STUB_MARKERS = [
