@@ -403,17 +403,19 @@ char const* hookGapFor(fl::Config const& cfg, fl::EluKind kind, uint32_t event)
         case fl::EluKind::Server:
             switch (event)
             {
-                case 24: return "C8";
+                // 24 (TRIGGER_ON_TRIGGER), 34 and 35 (GAME_EVENT_START/STOP): the 0.1.41 hook when the core has it, else
+                // a fallback that still fires (approximationNoteFor). Neither is a gap.
                 case 31: return c1 ? nullptr : "C1";
                 case 32: return c2 ? nullptr : "C2";
-                case 34:
-                case 35: return "C7";
                 default: return nullptr;
             }
         case fl::EluKind::Player:
             switch (event)
             {
                 case 42: return fl::hasCoreHook(cfg, fl::CoreHook::PlayerCommand) ? nullptr : "C4";
+                // 38 (QUEST_ABANDON) needs PlayerScript::OnQuestAbandon (0.1.41). Without it there is no honest way to
+                // tell an abandon from a reward that reads NONE afterwards, so it stays a documented stub.
+                case 38: return fl::hasCoreHook(cfg, fl::CoreHook::QuestAbandon) ? nullptr : "C5";
                 // 18-22 (CHAT, WHISPER, GROUP_CHAT, GUILD_CHAT, CHANNEL_CHAT) are fired by PlayerScript::OnChat in both
                 // supported cores. The hook is void: a handler's false cannot block the message (EluHooks logs that gap).
                 case 23:
@@ -423,7 +425,6 @@ char const* hookGapFor(fl::Config const& cfg, fl::EluKind kind, uint32_t event)
                 case 34:
                 case 36:
                 case 37:
-                case 38:
                 case 39:
                 case 40:
                 case 41:
@@ -485,6 +486,20 @@ char const* classicStubFor(fl::EluKind kind, uint32_t event)
         return event == 45 ? "no achievements on Classic 1.60" : "no dungeon finder on Classic 1.60";
     return nullptr;
 }
+
+// The events the engine does fire without a core hook, with the limits a script sees; the coverage report and the
+// once-per-event log line both come from here. The status names ("interim:" / "approximation:") are the report's. On a
+// core with the native hook (0.1.41) none of these applies.
+char const* approximationNoteFor(fl::Config const& cfg, fl::EluKind kind, uint32_t event)
+{
+    if (kind == fl::EluKind::Server && event == 24 && !fl::hasCoreHook(cfg, fl::CoreHook::AreaTrigger))
+        return "interim: the core's ScriptName forever_lua_areatrigger";
+    if (kind == fl::EluKind::Server && (event == 34 || event == 35) &&
+        !fl::hasCoreHook(cfg, fl::CoreHook::GameEvents))
+        return "approximation: polled once per world tick (an event already running when the first handler registers "
+               "fires no START)";
+    return nullptr;
+}
 }  // namespace
 
 void noteEventGaps(lua_State* L, fl::EluKind kind, uint32_t event)
@@ -508,6 +523,15 @@ void noteEventGaps(lua_State* L, fl::EluKind kind, uint32_t event)
                     : std::string();
             eng(L).host().log(fl::LogLevel::Warn, std::string("event ") + fl::eluKindName(kind) + " " + name +
                                                        " needs core hook " + hook + interim);
+        }
+    }
+    if (char const* note = approximationNoteFor(eng(L).config(), kind, event))
+    {
+        if (eng(L).noteHookGap("elu-approx-" + family + "-" + std::to_string(event)))
+        {
+            std::string name = fl::eluEventSpec(kind, event) ? fl::eluEventSpec(kind, event)->name : "?";
+            eng(L).host().log(fl::LogLevel::Warn,
+                              std::string("event ") + fl::eluKindName(kind) + " " + name + " " + note);
         }
     }
     if (kind == fl::EluKind::Creature || kind == fl::EluKind::GameObject)

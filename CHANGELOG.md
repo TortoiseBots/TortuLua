@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+* **The three approximation events on the pinned core's own hooks (part of #18):** server
+  `GAME_EVENT_START`/`GAME_EVENT_STOP` (34/35) come from `WorldScript::OnGameEventStart`/`OnGameEventStop`: the hook only
+  queues the event id and the next world update runs the handler, so a start and a stop inside one tick both fire and the
+  handler never runs inside the game-event manager; player `QUEST_ABANDON` (38) comes from
+  `PlayerScript::OnQuestAbandon`, the real quest-log abandon (a reward or a quest the core removes itself never fires
+  it); server `TRIGGER_ON_TRIGGER` (24) comes from `PlayerScript::OnAreaTrigger` for every trigger a player enters,
+  notify only, while the `AreaTriggerScript` named `forever_lua_areatrigger` stays for the one thing that hook cannot do
+  (a handler's `true` skips the core's default). All three hooks are detected by CMake (mask 1023 on ForeverCore 0.1.41,
+  mask 127 on 0.1.40). On a core without them, 38 stays a documented stub (`needs core hook C5`), 34/35 keep the
+  once-per-tick poll and 24 keeps the ScriptName interim path; exactly one path is active for each. `docs/COVERAGE.md`,
+  the event type hints and `knowledge/modes/eluna-mode.md` document both.
+
 * **Chat events on the core's own hook:** player `CHAT`, `WHISPER`, `GROUP_CHAT`, `GUILD_CHAT` and `CHANNEL_CHAT`
   (18-22) are implemented on both supported cores from `PlayerScript::OnChat`; a changed message is written back.
   A returned `false` cannot block the message: the core's hook is void, and the engine logs that gap once per event.
@@ -34,8 +46,9 @@
   `forever_lua_gameobject` AIs are skipped because they fire the same events themselves; a creature or game object with
   any other `ScriptName` (a C++ boss, `npc_guard_generic`) now sends `ENTER_COMBAT`, `LEAVE_COMBAT`, `DIED`, `SPAWN`
   and `USE` to Lua as well.
-* **Coverage for 0.1.40:** `docs/COVERAGE.md` is computed with C1-C4 present (C5-C14 still absent), and the event type
-  hints are regenerated from it.
+* **Coverage on the pinned core:** `docs/COVERAGE.md` is computed with the hooks the pinned core has (C1-C4 and, since
+  0.1.41, the C5 quest-abandon hook, C7 game events and C8 area trigger; the other C5-C14 absent except the C11 create
+  events forwarded from C1/C2), and the event type hints are regenerated from it.
 
 * **Eluna API coverage (0.3.0, part of #17):** `Creature` 87 -> 90 implemented, 0 -> 4 stubs, 7 -> 0 missing
   (93% -> 96% implemented, 93% -> 100% resolvable). The seven documented Creature methods are implemented or honest

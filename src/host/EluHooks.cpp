@@ -16,6 +16,8 @@
 #include "Chat.h"
 #include "Creature.h"
 #include "CreatureAI.h"
+#include "DB2Structure.h"
+#include "GameEventMgr.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
 #include "Group.h"
@@ -435,10 +437,42 @@ public:
 
     void OnQuestStatusChange(Player* player, uint32 questId) override
     {
-        if (listening(EluKind::Player, 0, 51))
-            fireP(player, 51,
-                 {obj(player), num(questId), num(player ? player->GetQuestStatus(questId) : 0)});
+        if (!player || !listening(EluKind::Player, 0, 51))
+            return;
+        router().questStatusChanged(playerMap(player), obj(player), questId, player->GetQuestStatus(questId));
     }
+
+#if FL_CORE_HOOK_C5_QUEST_ABANDON
+    // QUEST_ABANDON (38, ForeverCore 0.1.41). The core calls this only for a quest the player abandons from the quest
+    // log, after the removal; a reward, a spell effect, a GM command and a script's SetQuestStatus do not call it. The
+    // 2-argument OnQuestStatusChange above cannot tell an abandon from a reward that reads NONE afterwards, so it does
+    // not fire 38. Notify only, world thread.
+    void OnQuestAbandon(Player* player, uint32 questId) override
+    {
+        if (!player || !listening(EluKind::Player, 0, 38))
+            return;
+        hooks().questAbandoned(playerMap(player), obj(player), questId);
+    }
+#endif
+
+#if FL_CORE_HOOK_C8_AREA_TRIGGER
+    // TRIGGER_ON_TRIGGER (24, ForeverCore 0.1.41): called for every trigger a player enters (entered = true) or leaves,
+    // after the core's distance/condition checks and before the trigger's own AreaTriggerScript. Enter only: the Eluna
+    // event table has no leave event. A trigger whose row names forever_lua_areatrigger is left to that ScriptName
+    // (below), which is the only path that can return true and skip the core's default; skipping it here keeps one
+    // entry from firing 24 twice. Notify only, the hook is void.
+    void OnAreaTrigger(Player* player, AreaTriggerEntry const* trigger, bool entered) override
+    {
+        if (!player || !trigger || !entered)
+            return;
+        uint32 const scriptId = sObjectMgr->GetAreaTriggerScriptId(trigger->ID);
+        if (scriptId && flh::HookDispatch::ownsAreaTriggerScript(sObjectMgr->GetScriptName(scriptId)))
+            return;
+        if (!listening(EluKind::Server, 0, 24))
+            return;
+        hooks().areaTrigger(playerMap(player), obj(player), trigger->ID);
+    }
+#endif
 
 #if FL_CORE_HOOK_C3_GOSSIP
     // ForeverCore 0.1.40: the core drops a gossip select whose source is a player or an item; this hook is the only way
@@ -1083,6 +1117,21 @@ public:
                             "map did not update in time)", k.map, k.instance, n);
             });
         }
+#if FL_CORE_HOOK_C7_GAME_EVENTS
+        // C7 native: WorldScript::OnGameEventStart/Stop queued the notification; run it here, outside the core's game
+        // event manager. A start and a stop inside one tick both fire, in the order the core reported them.
+        router().drainGameEvents();
+#else
+        // C7 fallback: the active game-event list is polled once per world tick and diffed; a change fires up to one
+        // tick late, and an event started and stopped inside one tick fires nothing. The list is read only while a
+        // handler for GAME_EVENT_START/STOP is registered.
+        router().pollGameEvents([] {
+            std::vector<uint32_t> active;
+            for (uint16 id : sGameEventMgr->GetActiveEventList())
+                active.push_back(id);
+            return active;
+        });
+#endif
         if (listening(EluKind::Server, 0, 13))
             fire(EluKind::Server, 0, 13, {num(diff)});
     }
@@ -1096,6 +1145,13 @@ public:
         if (listening(EluKind::Server, 0, 15))
             fire(EluKind::Server, 0, 15, {});
     }
+#if FL_CORE_HOOK_C7_GAME_EVENTS
+    // ForeverCore 0.1.41: after a game event started (spawns, quests, vendors and SmartAI applied) or stopped (all of
+    // it removed), world thread. No Lua inside the hook (the core forbids a synchronous kill/despawn/delete/combat end
+    // here): queued by id, the next world update runs 34/35.
+    void OnGameEventStart(uint16 eventId) override { hooks().gameEvent(eventId, true); }
+    void OnGameEventStop(uint16 eventId) override { hooks().gameEvent(eventId, false); }
+#endif
 };
 
 class forever_lua_server_socket_elu : public ServerScript
@@ -1180,6 +1236,29 @@ public:
             fire(EluKind::Server, 0, 25, {num(weather ? weather->GetZone() : 0), num(state), dbl(grade)});
     }
 };
+
+// C8 (server 24 TRIGGER_ON_TRIGGER), two paths that never fire one entry twice:
+//  * ForeverCore 0.1.41 has PlayerScript::OnAreaTrigger, called for EVERY trigger enter and leave before this script; the
+//    player adapter (forever_lua_player_elu::OnAreaTrigger) fires 24 for every trigger whose row does NOT name this class.
+//  * This class stays for the one thing that hook cannot do: the void PlayerScript hook cannot skip the core's default
+//    handling, this AreaTriggerScript can (the handler's true). ForeverCore binds it by the trigger's areatrigger_scripts
+//    row (ScriptMgr::OnAreaTrigger), so it reaches only the triggers whose row names it; the module ships no SQL that
+//    writes that table, because such a row would take the trigger from its own core script.
+// OnTrigger runs on the map thread that handles CMSG_AREA_TRIGGER (a PROCESS_INPLACE opcode). The fire is synchronous in
+// the state that owns the handler, inside the player's map scope (the same rule as the chat packet handlers), so the
+// handler's true is returned to the core and skips its default action (quest credit, tavern rest, criteria).
+// OnExit fires nothing: the Eluna event table has no leave event.
+class forever_lua_areatrigger : public AreaTriggerScript
+{
+public:
+    forever_lua_areatrigger() : AreaTriggerScript("forever_lua_areatrigger") { }
+    bool OnTrigger(Player* player, AreaTriggerEntry const* trigger) override
+    {
+        if (!player || !trigger || !listening(EluKind::Server, 0, 24))
+            return false;
+        return router().areaTrigger(playerMap(player), obj(player), trigger->ID);
+    }
+};
 }  // namespace
 
 void AddSC_forever_lua_social();
@@ -1197,6 +1276,7 @@ void AddSC_forever_lua_eluna()
     new forever_lua_server_socket_elu();
     new forever_lua_addon_elu();
     new forever_lua_weather_elu();
+    new forever_lua_areatrigger();   // C8: server 24, for triggers whose areatrigger_scripts row names it
 #if FL_CORE_HOOK_C1
     new forever_lua_all_creature_elu();
 #endif
