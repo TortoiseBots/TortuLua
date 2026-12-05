@@ -52,6 +52,9 @@ public:
         {
             flh::refreshPlayerMaps();     // the truth of this tick: where every player is, for the map threads' access checks
             flh::deferred().drain();      // spawns/commands a map thread asked for run here, on the world thread
+            // C11: a LOAD handler that registers CHECK_ENCOUNTER must be in place before this tick's answer is computed,
+            // so the queued core-hook events run first (the server script's own drain then finds nothing).
+            flh::drainWorldHooks();
             // C11: the CHECK_ENCOUNTER answers the core hook reads this tick. The hook may run on any thread, so the
             // handlers run here, with the maps idle, and the hook only reads what they published (one update of lag).
             flh::refreshInstanceEncounters();

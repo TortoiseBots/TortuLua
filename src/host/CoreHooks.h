@@ -58,10 +58,12 @@ bool ownsNotifyEvents(std::string_view scriptName, bool gameObject);
 // the hook has asked about and stores their answer per instance. The hook's own reads and writes are two atomic-like
 // operations under this store's small mutex; the Lua handlers run outside it.
 //
-// One update of lag (COVERAGE documents it): the watch starts when the instance LOADs, so an ask that follows the load
-// reads the last world update that evaluated it; only an ask that arrives before the instance's first world update after
-// LOAD (or one for an instance that LOADed before the module attached) reports false. A change (an encounter starts or
-// ends) is therefore visible from the second ask that follows it in the same world tick.
+// One update of lag (COVERAGE documents it): the watch starts when the instance LOADs and lasts until the map is gone, so
+// an ask reads the last world update that evaluated the instance; an update with no registered handler publishes false
+// (the core's own answer), and the next update picks a handler up as soon as one exists. Only an ask that arrives before
+// the instance's first world update after LOAD (or one for an instance that LOADed before the module attached) reports
+// false. A change (an encounter starts or ends) is therefore visible from the second ask that follows it in the same
+// world tick.
 class InstanceEncounterStates
 {
 public:
@@ -185,7 +187,8 @@ public:
     // C11: OnInstanceMapLoad (ForeverCore 0.1.41). The docs' LOAD event for the Map family (every instance of the map)
     // and the Instance family (that instance), in the map's scope, one update after the core created it. The instance
     // save data (or nil) is the docs' instance_data argument: this core has no generic InstanceData table, and the hook
-    // hands the raw save payload. No return value.
+    // hands the raw save payload. It also starts the CHECK_ENCOUNTER watch (see InstanceEncounterStates), so the first
+    // ask of a loaded instance does not answer a default false for a fight that is already running. No return value.
     void instanceLoaded(uint32_t mapId, uint32_t instanceId, std::optional<std::string> const& saveData) const;
     // C11: OnInstanceEncounterCheck. True = an encounter is running (a handler returned true); false leaves the core's
     // answer (the instance script's own state, when there is one) untouched. Called on whatever thread asks (the world
@@ -195,7 +198,8 @@ public:
     bool instanceEncounter(uint32_t mapId, uint32_t instanceId) const;
     // C11: the world update (maps idle) recomputes one instance's published CHECK_ENCOUNTER answer. The CHECK handlers run
     // without a MapScope, in the state the instance's events drain in; every change they ask for is queued as usual.
-    // False = nobody listens to CHECK_ENCOUNTER (or C11 is missing): the caller forgets the instance.
+    // False = nobody listens to CHECK_ENCOUNTER (or C11 is missing): the caller publishes false and keeps the instance
+    // watched until its map is gone.
     bool refreshInstanceEncounter(uint32_t mapId, uint32_t instanceId) const;
 
 private:

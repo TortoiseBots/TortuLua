@@ -33,10 +33,13 @@
   raid map and `RegisterInstanceEvent(instance_id, 2|7, fn)` work without a database-bound `InstanceMapScript`. LOAD is
   queued from the core's map-creation call and its `instance_data` is the instance save payload string (or `nil`).
   CHECK_ENCOUNTER runs no Lua in the core hook (the core may ask from any thread): the world update runs the handler
-  with the maps idle and publishes its answer per instance, and the hook reads it, so an ask that arrives after the
-  instance LOAD but before its first world update reports `false`, and later asks report the last world update's answer
-  (one update of lag). Only a handler's `true` reports an encounter in progress, so the core's own answer stays
-  otherwise. Instance `INITIALIZE`/`UPDATE`/`PLAYER_ENTER` still need `InstanceScript` forwarding.
+  with the maps idle and publishes its answer per instance, and the hook reads it. The watch starts at the instance LOAD
+  (not at the first ask) and lasts until its map is gone, so a fight that is already running when the instance loads is
+  answered from the first ask after that update; a world update with no handler publishes `false` (the core's own
+  answer), and the LOAD callbacks are drained before the answers of a tick are computed, so a CHECK handler a LOAD
+  handler registers is in place for that same update. Only a handler's `true` reports an encounter in progress, so the
+  core's own answer stays otherwise. Instance `INITIALIZE`/`UPDATE`/`PLAYER_ENTER` still need `InstanceScript`
+  forwarding.
 * **Engine:** a positional-table event argument (the spell target-select events) is read back after every handler, so
   an in-place change reaches the core; a transient `Spell`/`Aura`/`AuraEffect`/`ElunaProcInfo` handle now stays valid
   for every handler of one dispatch and is stale after it. The transient store belongs to the thread that created the

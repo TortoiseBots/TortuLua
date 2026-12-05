@@ -78,9 +78,10 @@ bool InstanceEncounterStates::noteAsked(MapKey key)
 void InstanceEncounterStates::watch(MapKey key)
 {
     std::lock_guard<std::mutex> lock(_mutex);
-    // The instance LOAD runs on the world thread that created the map: one insert, starting at false so an ask before
-    // the next world update answers the core's default. An existing entry keeps its published answer.
-    _states.try_emplace(std::make_pair(key.map, key.instance), false);
+    // The instance LOAD runs on the world thread that created the map: insert with false (an ask before the next world
+    // update answers the core's default). A reused instance id starts from false too: the previous run's answer belongs
+    // to a map that is gone.
+    _states[std::make_pair(key.map, key.instance)].store(false, std::memory_order_relaxed);
 }
 
 std::vector<MapKey> InstanceEncounterStates::watching() const

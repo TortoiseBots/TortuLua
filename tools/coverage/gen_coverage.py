@@ -119,8 +119,9 @@ EVENT_NOTES = {
     ("map", 2): "dungeon and raid maps only (C11 LOAD): a world map registration is accepted but never fires",
     ("map", 7): "dungeon and raid maps only (C11 CHECK_ENCOUNTER): a world map registration is accepted but never "
                 "fires; the hook never runs Lua on the asking thread, it answers the value the world update published "
-                "from the handler one update earlier (the watch starts at instance LOAD, so a fight already running "
-                "when the instance loads is visible from the first ask after that update)",
+                "from the handler one update earlier (the watch starts at instance LOAD and lasts until the map is "
+                "gone, so a fight already running when the instance loads is visible from the first ask after that "
+                "update)",
     ("player", 38): "0.1.41: the core's quest-log abandon only (no reward, no core removal); older cores need C5",
     ("map", 5): "dungeon and raid maps only (C11): the C1 add hook forwards it; registering it for a world map raises",
     ("map", 6): "dungeon and raid maps only (C11): the C2 add hook forwards it; registering it for a world map raises",
@@ -204,8 +205,9 @@ GLOBAL_NOTES = {
                              "(2) and CHECK_ENCOUNTER (7) from WorldScript's instance hooks (0.1.41); INITIALIZE (1), "
                              "UPDATE (3) and PLAYER_ENTER (4) still need InstanceScript forwarding. CHECK_ENCOUNTER is "
                              "published by the world update, not run in the hook (the core asks from any thread): the "
-                             "watch starts at LOAD and every ask reports the last world update's answer, so a fight "
-                             "running when the instance loads is visible from the first ask after that update. "
+                             "watch starts at LOAD, lasts until the map is gone and every ask reports the last world "
+                             "update's answer, so a fight running when the instance loads is visible from the first "
+                             "ask after that update. "
                              "An instance id is the core's runtime id and is reused, including by a later run of the "
                              "same dungeon, so a handler that keeps per-run state re-registers for each run and clears "
                              "it (ClearInstanceEvents) when the run ends",

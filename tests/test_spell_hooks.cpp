@@ -424,7 +424,7 @@ TEST_CASE("C11: instance LOAD queues the save payload; CHECK_ENCOUNTER answers w
     CHECK_FALSE(hooks.instanceEncounter(30, 5));
 }
 
-TEST_CASE("C11: the CHECK_ENCOUNTER watch starts at instance LOAD, before any ask")
+TEST_CASE("C11: the CHECK_ENCOUNTER watch starts at instance LOAD and outlives an update with no handler")
 {
     SpellRig rig(kInstance);
     flh::HookDispatch hooks([&rig](fl::EluKind, std::optional<flh::MapKey>) { return unowned(rig.e()); });
@@ -449,12 +449,18 @@ TEST_CASE("C11: the CHECK_ENCOUNTER watch starts at instance LOAD, before any as
     CHECK(hooks.instanceEncounter(30, 5));
     CHECK(rig.ok("return #log") == "1");
 
-    // An instance loaded without a CHECK listener is evaluated once and then dropped by the world update
-    // (refreshInstanceEncounters); the evaluation itself answers false.
-    hooks.instanceLoaded(30, 6, std::nullopt);
-    CHECK(flh::instanceEncounters().watching().size() == 2);
-    CHECK_FALSE(hooks.refreshInstanceEncounter(30, 6));
-    CHECK(rig.ok("return #log") == "1");
+    // An instance whose CHECK handler is gone (a script reload, or a handler registered only later) resets to false
+    // without losing the watch: a handler a LOAD runs in a later tick is seen by the next update, not by the ask that
+    // would have to restart the watch.
+    rig.ok("ClearInstanceEvents(5, 7)");
+    CHECK_FALSE(hooks.refreshInstanceEncounter(30, 5));
+    flh::instanceEncounters().publish(flh::MapKey{30, 5}, false);   // what refreshInstanceEncounters does for it
+    CHECK(flh::instanceEncounters().watching().size() == 1);
+    rig.ok("RegisterMapEvent(30, 2, function(e, data, m) RegisterInstanceEvent(5, 7, function() return true end) end)");
+    hooks.instanceLoaded(30, 5, std::nullopt);   // a reloaded instance re-runs LOAD on the same key
+    rig.router.drainHooks(flh::MapKey{30, 5});   // the queued LOAD registers the CHECK handler
+    CHECK(hooks.refreshInstanceEncounter(30, 5));   // the same tick's update now sees it
+    CHECK(hooks.instanceEncounter(30, 5));
 }
 
 TEST_CASE("C11: CHECK_ENCOUNTER answers while another thread holds the Lua lock")

@@ -377,7 +377,7 @@ function RegisterGroupEvent(event, arg2, arg3) end
 ---@return any
 function RegisterGuildEvent(event, arg2, arg3) end
 
----CREATURE_CREATE (5) and GAMEOBJECT_CREATE (6) come from the C1/C2 hooks (0.1.40), LOAD (2) and CHECK_ENCOUNTER (7) from WorldScript's instance hooks (0.1.41); INITIALIZE (1), UPDATE (3) and PLAYER_ENTER (4) still need InstanceScript forwarding. CHECK_ENCOUNTER is published by the world update, not run in the hook (the core asks from any thread): the first ask of an instance reports false and later asks the answer of the last world update. An instance id is the core's runtime id and is reused, including by a later run of the same dungeon, so a handler that keeps per-run state re-registers for each run and clears it (ClearInstanceEvents) when the run ends
+---CREATURE_CREATE (5) and GAMEOBJECT_CREATE (6) come from the C1/C2 hooks (0.1.40), LOAD (2) and CHECK_ENCOUNTER (7) from WorldScript's instance hooks (0.1.41); INITIALIZE (1), UPDATE (3) and PLAYER_ENTER (4) still need InstanceScript forwarding. CHECK_ENCOUNTER is published by the world update, not run in the hook (the core asks from any thread): the watch starts at LOAD, lasts until the map is gone and every ask reports the last world update's answer, so a fight running when the instance loads is visible from the first ask after that update. An instance id is the core's runtime id and is reused, including by a later run of the same dungeon, so a handler that keeps per-run state re-registers for each run and clears it (ClearInstanceEvents) when the run ends
 ---@param instance_id any
 ---@param event any
 ---@param arg3 any

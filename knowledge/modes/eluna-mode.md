@@ -79,8 +79,9 @@ in the world update; its `instance_data` argument is the instance save payload s
 `CHECK_ENCOUNTER` returns `true` only when a handler returned `true`; a `false` (or no handler) keeps the core's own
 answer. The core may ask from any thread (instance entry, a spell check), so the hook itself never runs Lua: the world
 update runs the handler with the maps idle and publishes its answer per instance, and the hook reads it. The watch
-starts when the instance LOADs, so a fight already running when the instance loads is visible from the first ask that
-follows the next world update; an ask before that update reports `false` (one update of lag). Instance
+starts when the instance LOADs and lasts until the map is gone, so a fight already running when the instance loads is
+visible from the first ask that follows the next world update; an ask before that update reports `false` (one update of
+lag), and an update with no handler publishes `false` (the core's own answer). Instance
 `INITIALIZE`/`UPDATE`/`PLAYER_ENTER` still need `InstanceScript` forwarding.
 
 Chat is not a hook-gated family: `PlayerScript::OnChat` exists in both supported cores, so player `CHAT`/`WHISPER`/`GROUP_CHAT`/`GUILD_CHAT`/`CHANNEL_CHAT` fire everywhere and a changed message is written back. The hook is void, so a returned `false` cannot block a message (the engine logs that gap once). With C1/C2 on 0.1.40, dungeon and raid maps also get the Map/Instance `CREATURE_CREATE` and `GAMEOBJECT_CREATE` events (and `RegisterInstanceEvent(instance_id, 5|6, fn)`), forwarded from the add hooks; 0.1.41 adds `LOAD` and `CHECK_ENCOUNTER` as described above, while an instance map's `INITIALIZE`/`UPDATE`/`PLAYER_ENTER` still need C11 forwarding.
